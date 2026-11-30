@@ -14,6 +14,9 @@ import { CARTE_MERE, DEVELOPPEUR, PROCESSEUR } from "@/features/vitrine/images";
 
   Les modules etaient reveles par un « escalier » d'images epingle sur plusieurs ecrans de
   defilement, puis presentes en index. Images = PLACEHOLDERS.
+
+  Sur fond NOIR depuis le 30/11/2026 (comme le discours). `data-nav-dark` passe la barre
+  du haut en blanc au-dessus.
 */
 
 const CONTACT_EMAIL = "am@jarvis-connect.fr";
@@ -82,8 +85,13 @@ export default function Formations() {
   const active = openIndex !== null ? formations[openIndex] : null;
 
   return (
-    <section id="formations" className="bg-white px-6 py-24 text-zinc-900 sm:px-12 sm:py-32">
-      <SectionTitle eyebrow="nos" title="Formations" aside={`${formations.length} modules`} />
+    <section id="formations" data-nav-dark className="bg-black px-6 py-24 text-white sm:px-12 sm:py-32">
+      <SectionTitle
+        eyebrow="nos"
+        title="Formations"
+        aside={`${formations.length} modules`}
+        tone="dark"
+      />
 
       <div className="mt-16 grid gap-x-12 gap-y-16 sm:mt-24 lg:grid-cols-3">
         {formations.map((formation, index) => (
@@ -92,7 +100,7 @@ export default function Formations() {
               type="button"
               onClick={(event) => open(index, event.currentTarget)}
               aria-label={`Voir le détail : ${formation.title}`}
-              className="group relative block aspect-[4/3] w-full overflow-hidden bg-zinc-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900"
+              className="group relative block aspect-[4/3] w-full overflow-hidden bg-white/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
             >
               {/* L'image source s'efface pendant l'ouverture : seule sa copie s'anime. */}
               <div
@@ -112,11 +120,11 @@ export default function Formations() {
               <div className="pointer-events-none absolute inset-0 bg-black/0 transition-colors duration-300 group-hover:bg-black/10" />
             </button>
 
-            <p className="mt-6 font-quote text-xl italic text-zinc-500">module {formation.index}</p>
+            <p className="mt-6 font-quote text-xl italic text-white/55">module {formation.index}</p>
             <h3 className="mt-1 text-[clamp(1.5rem,2.6vw,2.25rem)] font-bold uppercase leading-[0.95] tracking-tight">
               {formation.title}
             </h3>
-            <p className="mt-4 font-mono text-[11px] uppercase tracking-[0.2em] text-zinc-500">
+            <p className="mt-4 font-mono text-[11px] uppercase tracking-[0.2em] text-white/55">
               {formation.duree} · {formation.format}
             </p>
           </article>
@@ -126,21 +134,21 @@ export default function Formations() {
       {/* Appel de section : jeu serif italique / capitales, filet qui se deploie au survol. */}
       <div className="mt-20 flex justify-center sm:mt-28">
         <a href={mailto("Formations")} className="group relative inline-flex items-baseline gap-2 sm:gap-3">
-          <span className="font-quote text-[clamp(1.25rem,2.5vw,2rem)] italic leading-none text-zinc-500 transition-colors duration-300 group-hover:text-zinc-900">
+          <span className="font-quote text-[clamp(1.25rem,2.5vw,2rem)] italic leading-none text-white/55 transition-colors duration-300 group-hover:text-white">
             nous
           </span>
-          <span className="text-[clamp(1rem,2vw,1.6rem)] font-bold uppercase leading-none tracking-tight text-zinc-900">
+          <span className="text-[clamp(1rem,2vw,1.6rem)] font-bold uppercase leading-none tracking-tight text-white">
             contacter
           </span>
           <span
             aria-hidden
-            className="text-[clamp(1rem,2vw,1.6rem)] leading-none text-zinc-900 transition-transform duration-300 group-hover:translate-x-1.5"
+            className="text-[clamp(1rem,2vw,1.6rem)] leading-none text-white transition-transform duration-300 group-hover:translate-x-1.5"
           >
             →
           </span>
           <span
             aria-hidden
-            className="absolute -bottom-2 left-0 h-px w-full origin-left scale-x-0 bg-zinc-900 transition-transform duration-500 ease-out group-hover:scale-x-100"
+            className="absolute -bottom-2 left-0 h-px w-full origin-left scale-x-0 bg-white transition-transform duration-500 ease-out group-hover:scale-x-100"
           />
         </a>
       </div>
