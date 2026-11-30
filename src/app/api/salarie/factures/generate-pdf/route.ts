@@ -8,6 +8,11 @@ import {
   type CraEntryInput,
   type CraEntryUnit,
 } from "@/lib/cra-entries";
+import {
+  allocateInvoiceNumber,
+  requireIssuerAddress,
+  requireIssuerIdentifier,
+} from "@/lib/invoice-compliance";
 import { buildInvoicePdfBuffer } from "@/lib/invoice-pdf";
 import { buildInvoiceLinesFromEntries, loadEmployeeMissions } from "@/lib/missions";
 import { computeInvoiceTotals } from "@/features/dashboard/salarie/invoice-totals";
@@ -25,10 +30,6 @@ type InvoiceGeneratePayload = {
   fraisRepas?: unknown;
   fraisNuitee?: unknown;
 };
-
-function formatInvoiceNumber(periodMonth: string) {
-  return periodMonth.replace(/-/g, "");
-}
 
 function roundToCents(value: number) {
   return Math.round(value * 100) / 100;
@@ -76,6 +77,19 @@ export const POST = withActor(
     if (billingError || !billingProfile) {
       throw new ApiError(billingError?.message ?? "Profil de facturation introuvable.", 400);
     }
+
+    const issuerIdentifier = requireIssuerIdentifier(
+      billingProfile.siret,
+      "Renseigne ton SIRET dans ton profil de facturation : il est obligatoire sur une facture.",
+    );
+    requireIssuerAddress(
+      {
+        line1: billingProfile.address_line_1,
+        postalCode: billingProfile.postal_code,
+        city: billingProfile.city,
+      },
+      "Renseigne ton adresse complète (rue, code postal, ville) dans ton profil de facturation : elle est obligatoire sur une facture.",
+    );
 
     const periodMonth = toIsoMonthStart(String(body.periodMonth));
 
@@ -155,26 +169,20 @@ export const POST = withActor(
       "Le salarie ne peut pas generer ce type de document.",
     );
 
-    // Numero de facture sequentiel par salarie et par mois (ex: 202606-01, 202606-02).
-    // On compte toutes les factures deja emises pour ce mois (y compris supprimees)
-    // afin de ne jamais reutiliser un numero deja attribue.
-    const { count: existingInvoiceCount, error: countError } = await adminClient
-      .from("employee_documents")
-      .select("id", { count: "exact", head: true })
-      .eq("employee_id", profile.id)
-      .eq("document_type_id", documentType.id)
-      .eq("period_month", periodMonth);
-
-    if (countError) {
-      throw new ApiError(countError.message, 400);
-    }
-
-    const invoiceSequence = (existingInvoiceCount ?? 0) + 1;
-    const invoiceNumber = `${formatInvoiceNumber(periodMonth.slice(0, 7))}-${String(invoiceSequence).padStart(2, "0")}`;
-
     const issueDate = new Date();
-    const dueDate = new Date(issueDate);
-    dueDate.setDate(dueDate.getDate() + 30);
+    // Serie unique du collaborateur (voir `allocateInvoiceNumber`). Tiree en dernier : plus
+    // rien ne peut echouer avant le PDF.
+    const invoiceNumber = await allocateInvoiceNumber(adminClient, profile.id, issueDate);
+
+    // Aucun delai convenu avec les collaborateurs : delai legal suppletif, 30 jours apres
+    // l'execution de la prestation (art. L441-10 du Code de commerce), soit le dernier jour
+    // saisi. Une facture emise plus tard que cela est payable des reception.
+    const serviceEnd = periodEnd ? new Date(`${periodEnd}T12:00:00.000Z`) : issueDate;
+    const dueDate = new Date(serviceEnd);
+    dueDate.setUTCDate(dueDate.getUTCDate() + 30);
+    if (dueDate < issueDate) {
+      dueDate.setTime(issueDate.getTime());
+    }
 
     const fileName = `facture-${invoiceNumber}-${Date.now()}.pdf`;
     const storageBucket = "employee-documents";
@@ -199,7 +207,7 @@ export const POST = withActor(
       postalCode: billingProfile.postal_code ?? "",
       city: billingProfile.city ?? "",
       country: billingProfile.country ?? "",
-      siret: billingProfile.siret,
+      siret: issuerIdentifier,
       iban: billingProfile.iban ?? "",
       bic: billingProfile.bic ?? "",
       periodMonth,
@@ -258,6 +266,7 @@ export const POST = withActor(
         mime_type: "application/pdf",
         size_bytes: pdfBuffer.byteLength,
         request_id: requestRow?.id ?? null,
+        invoice_number: invoiceNumber,
       })
       .select("id")
       .single();

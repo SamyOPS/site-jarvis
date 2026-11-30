@@ -92,9 +92,13 @@ type SalarieCraInvoiceEditorProps = {
   onSelectCra: (craId: string) => void | Promise<void>;
   resetCraEditor: () => void;
   onGenerateCraPdf: () => void | Promise<void>;
-  onGenerateInvoicePdf: () => void | Promise<void>;
+  /**
+   * Absent : pas d'onglet Facture, seulement le CRA. C'est le cas de l'espace RH, qui ne
+   * genere plus de facture depuis le 30/11/2026 (elle serait de l'autofacturation).
+   */
+  onGenerateInvoicePdf?: () => void | Promise<void>;
   craGenerating: boolean;
-  invoiceGenerating: boolean;
+  invoiceGenerating?: boolean;
   craCalendarMonth: string;
   craPeriodMonth: string;
   onCraCalendarMonthChange: (value: string) => void;
@@ -149,7 +153,7 @@ export function SalarieCraInvoiceEditor({
   onGenerateCraPdf,
   onGenerateInvoicePdf,
   craGenerating,
-  invoiceGenerating,
+  invoiceGenerating = false,
   craCalendarMonth,
   craPeriodMonth,
   onCraCalendarMonthChange,
@@ -206,6 +210,7 @@ export function SalarieCraInvoiceEditor({
     .map((line) => line.label);
   const hasEntries = craEntries.length > 0;
   const busy = craGenerating || invoiceGenerating;
+  const invoiceEnabled = Boolean(onGenerateInvoicePdf);
 
   // Deduit des jours pointes, plus d'un formulaire : les deux ne peuvent plus diverger.
   const leaveDaysTotal = Array.from(craAbsenceTotals.values()).reduce(
@@ -243,14 +248,19 @@ export function SalarieCraInvoiceEditor({
         className="space-y-4"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <TabsList className="inline-flex gap-1 rounded-app-control border border-app-line bg-app-surface p-1">
-            <TabsTrigger value="cra" className={tabTriggerClass("cra")}>
-              CRA
-            </TabsTrigger>
-            <TabsTrigger value="facture" className={tabTriggerClass("facture")}>
-              Facture
-            </TabsTrigger>
-          </TabsList>
+          {/* Un seul onglet n'est pas un choix : sans facture, pas de barre d'onglets. */}
+          {invoiceEnabled ? (
+            <TabsList className="inline-flex gap-1 rounded-app-control border border-app-line bg-app-surface p-1">
+              <TabsTrigger value="cra" className={tabTriggerClass("cra")}>
+                CRA
+              </TabsTrigger>
+              <TabsTrigger value="facture" className={tabTriggerClass("facture")}>
+                Facture
+              </TabsTrigger>
+            </TabsList>
+          ) : (
+            <span />
+          )}
           <Button
             type="button"
             variant="ghost"
@@ -349,122 +359,124 @@ export function SalarieCraInvoiceEditor({
           <CraHistory items={craItems} selectedCraId={selectedCraId} onSelect={onSelectCra} />
         </TabsContent>
 
-        <TabsContent value="facture" className="space-y-4 rounded-app-card border border-app-line bg-app-surface p-5">
-          {!hasDailyRate && billingProfileReady ? (
-            <div className="flex flex-wrap items-center gap-2 rounded-app-control border border-pending-line bg-pending-soft px-4 py-3 text-app-sm text-pending">
-              <span>
-                {missionsWithoutRate.length
-                  ? `Aucun tarif renseigne pour ${missionsWithoutRate.join(", ")} : la facture ne peut pas etre generee.`
-                  : "Aucune entreprise avec un tarif : la facture ne peut pas etre generee."}
-              </span>
-              <Link href="/dashboard/salarie/parametres" className="font-semibold underline">
-                Regler mes entreprises
-              </Link>
-            </div>
-          ) : missionsWithoutRate.length ? (
-            <div className="rounded-app-control border border-pending-line bg-pending-soft px-4 py-3 text-app-sm text-pending">
-              {`Sans tarif, ${missionsWithoutRate.join(", ")} n'apparaitra pas sur la facture.`}
-            </div>
-          ) : null}
-
-          <div className="grid gap-2 sm:grid-cols-2">
-            <label className="flex cursor-pointer items-center gap-2 rounded-app-control border border-app-line bg-app-field px-3 py-2 text-app-sm text-app-text transition-colors hover:bg-app-surface-hover">
-              <input
-                type="checkbox"
-                className="accent-app-accent"
-                checked={invoice.vatEnabled}
-                onChange={(event) =>
-                  onInvoiceChange({ ...invoice, vatEnabled: event.target.checked })
-                }
-              />
-              TVA appliquee (20%)
-            </label>
-            <label className="flex cursor-pointer items-center gap-2 rounded-app-control border border-app-line bg-app-field px-3 py-2 text-app-sm text-app-text transition-colors hover:bg-app-surface-hover">
-              <input
-                type="checkbox"
-                className="accent-app-accent"
-                checked={invoice.discountGranted}
-                onChange={(event) =>
-                  onInvoiceChange({ ...invoice, discountGranted: event.target.checked })
-                }
-              />
-              Escompte accorde (2%)
-            </label>
-          </div>
-
-          <div className="space-y-1">
-            <label className="text-app-sm font-medium text-app-text">Montant deja paye</label>
-            <input
-              type="number"
-              min="0"
-              step="0.01"
-              value={invoice.amountAlreadyPaid}
-              onChange={(event) =>
-                onInvoiceChange({ ...invoice, amountAlreadyPaid: event.target.value })
-              }
-              onWheel={(event) => event.currentTarget.blur()}
-              className="h-9 w-full rounded-app-control border border-app-line bg-app-field text-app-text placeholder:text-app-text-muted focus-visible:outline-app px-3 text-app-sm sm:max-w-[12rem]"
-              placeholder="0.00"
-            />
-          </div>
-
-          <CollapsibleSection
-            title="Frais professionnels"
-            hint="aucun"
-            badge={expensesTotal > 0 ? formatInvoiceAmount(expensesTotal) : null}
-          >
-            <p className="mb-3 text-app-xs text-app-text-muted">
-              Montants HT a refacturer. Les frais suivent la TVA si elle est activee, mais ne sont
-              jamais escomptes.
-            </p>
-            <div className="grid gap-3 sm:grid-cols-3">
-              {expenseFields.map((field) => (
-                <div key={field.key} className="space-y-1">
-                  <label className="text-app-xs font-medium text-app-text-secondary">{field.label}</label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={invoice[field.key]}
-                    onChange={(event) =>
-                      onInvoiceChange({ ...invoice, [field.key]: event.target.value })
-                    }
-                    onWheel={(event) => event.currentTarget.blur()}
-                    className="h-9 w-full rounded-app-control border border-app-line bg-app-field text-app-text placeholder:text-app-text-muted focus-visible:outline-app px-3 text-app-sm"
-                    placeholder="0.00"
-                  />
-                </div>
-              ))}
-            </div>
-          </CollapsibleSection>
-
-          {hasEntries && hasDailyRate ? (
-            <InvoiceSummary
-              lines={craInvoiceLines}
-              discountGranted={invoice.discountGranted}
-              vatEnabled={invoice.vatEnabled}
-              amountAlreadyPaid={toAmount(invoice.amountAlreadyPaid)}
-              fraisKm={toAmount(invoice.fraisKm)}
-              fraisRepas={toAmount(invoice.fraisRepas)}
-              fraisNuitee={toAmount(invoice.fraisNuitee)}
-            />
-          ) : null}
-
-          <div className="flex flex-wrap items-center gap-3">
-            <Button
-              type="button"
-              onClick={() => void onGenerateInvoicePdf()}
-              disabled={busy || !billingProfileReady || !hasEntries || !hasDailyRate}
-            >
-              {invoiceGenerating ? "Generation..." : "Generer la facture"}
-            </Button>
-            {!hasEntries ? (
-              <span className="text-app-sm text-app-text-muted">
-                Coche au moins un jour travaille.
-              </span>
+        {onGenerateInvoicePdf ? (
+          <TabsContent value="facture" className="space-y-4 rounded-app-card border border-app-line bg-app-surface p-5">
+            {!hasDailyRate && billingProfileReady ? (
+              <div className="flex flex-wrap items-center gap-2 rounded-app-control border border-pending-line bg-pending-soft px-4 py-3 text-app-sm text-pending">
+                <span>
+                  {missionsWithoutRate.length
+                    ? `Aucun tarif renseigne pour ${missionsWithoutRate.join(", ")} : la facture ne peut pas etre generee.`
+                    : "Aucune entreprise avec un tarif : la facture ne peut pas etre generee."}
+                </span>
+                <Link href="/dashboard/salarie/parametres" className="font-semibold underline">
+                  Regler mes entreprises
+                </Link>
+              </div>
+            ) : missionsWithoutRate.length ? (
+              <div className="rounded-app-control border border-pending-line bg-pending-soft px-4 py-3 text-app-sm text-pending">
+                {`Sans tarif, ${missionsWithoutRate.join(", ")} n'apparaitra pas sur la facture.`}
+              </div>
             ) : null}
-          </div>
-        </TabsContent>
+
+            <div className="grid gap-2 sm:grid-cols-2">
+              <label className="flex cursor-pointer items-center gap-2 rounded-app-control border border-app-line bg-app-field px-3 py-2 text-app-sm text-app-text transition-colors hover:bg-app-surface-hover">
+                <input
+                  type="checkbox"
+                  className="accent-app-accent"
+                  checked={invoice.vatEnabled}
+                  onChange={(event) =>
+                    onInvoiceChange({ ...invoice, vatEnabled: event.target.checked })
+                  }
+                />
+                TVA appliquee (20%)
+              </label>
+              <label className="flex cursor-pointer items-center gap-2 rounded-app-control border border-app-line bg-app-field px-3 py-2 text-app-sm text-app-text transition-colors hover:bg-app-surface-hover">
+                <input
+                  type="checkbox"
+                  className="accent-app-accent"
+                  checked={invoice.discountGranted}
+                  onChange={(event) =>
+                    onInvoiceChange({ ...invoice, discountGranted: event.target.checked })
+                  }
+                />
+                Escompte accorde (2%)
+              </label>
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-app-sm font-medium text-app-text">Montant deja paye</label>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                value={invoice.amountAlreadyPaid}
+                onChange={(event) =>
+                  onInvoiceChange({ ...invoice, amountAlreadyPaid: event.target.value })
+                }
+                onWheel={(event) => event.currentTarget.blur()}
+                className="h-9 w-full rounded-app-control border border-app-line bg-app-field text-app-text placeholder:text-app-text-muted focus-visible:outline-app px-3 text-app-sm sm:max-w-[12rem]"
+                placeholder="0.00"
+              />
+            </div>
+
+            <CollapsibleSection
+              title="Frais professionnels"
+              hint="aucun"
+              badge={expensesTotal > 0 ? formatInvoiceAmount(expensesTotal) : null}
+            >
+              <p className="mb-3 text-app-xs text-app-text-muted">
+                Montants HT a refacturer. Les frais suivent la TVA si elle est activee, mais ne sont
+                jamais escomptes.
+              </p>
+              <div className="grid gap-3 sm:grid-cols-3">
+                {expenseFields.map((field) => (
+                  <div key={field.key} className="space-y-1">
+                    <label className="text-app-xs font-medium text-app-text-secondary">{field.label}</label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={invoice[field.key]}
+                      onChange={(event) =>
+                        onInvoiceChange({ ...invoice, [field.key]: event.target.value })
+                      }
+                      onWheel={(event) => event.currentTarget.blur()}
+                      className="h-9 w-full rounded-app-control border border-app-line bg-app-field text-app-text placeholder:text-app-text-muted focus-visible:outline-app px-3 text-app-sm"
+                      placeholder="0.00"
+                    />
+                  </div>
+                ))}
+              </div>
+            </CollapsibleSection>
+
+            {hasEntries && hasDailyRate ? (
+              <InvoiceSummary
+                lines={craInvoiceLines}
+                discountGranted={invoice.discountGranted}
+                vatEnabled={invoice.vatEnabled}
+                amountAlreadyPaid={toAmount(invoice.amountAlreadyPaid)}
+                fraisKm={toAmount(invoice.fraisKm)}
+                fraisRepas={toAmount(invoice.fraisRepas)}
+                fraisNuitee={toAmount(invoice.fraisNuitee)}
+              />
+            ) : null}
+
+            <div className="flex flex-wrap items-center gap-3">
+              <Button
+                type="button"
+                onClick={() => void onGenerateInvoicePdf()}
+                disabled={busy || !billingProfileReady || !hasEntries || !hasDailyRate}
+              >
+                {invoiceGenerating ? "Generation..." : "Generer la facture"}
+              </Button>
+              {!hasEntries ? (
+                <span className="text-app-sm text-app-text-muted">
+                  Coche au moins un jour travaille.
+                </span>
+              ) : null}
+            </div>
+          </TabsContent>
+        ) : null}
       </Tabs>
       </div>
 

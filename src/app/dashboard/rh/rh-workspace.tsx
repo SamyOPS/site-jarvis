@@ -210,7 +210,6 @@ export default function RhWorkspace({
   const [craMissionRows, setCraMissionRows] = useState<CraEditorMission[]>([]);
   const [craMissionsLoading, setCraMissionsLoading] = useState(false);
   const [craGenerating, setCraGenerating] = useState(false);
-  const [invoiceGenerating, setInvoiceGenerating] = useState(false);
   const [leaveGenerating, setLeaveGenerating] = useState(false);
   const [collaborateurSearch, setCollaborateurSearch] = useState("");
   const [billingProfiles, setBillingProfiles] = useState<
@@ -978,7 +977,6 @@ export default function RhWorkspace({
     craEntries,
     craDraftTotalDays,
     craDraftTotalHours,
-    invoiceSettings,
     resetCraEditor,
   } = craEditor;
 
@@ -1665,7 +1663,8 @@ export default function RhWorkspace({
     await refreshDashboardData();
   }, [batchForm, documentTypes, refreshDashboardData]);
 
-  const buildRhGeneratePayload = useCallback((kind: "cra" | "facture") => {
+  // Le RH ne genere plus que le CRA (la facture lui a ete retiree le 30/11/2026).
+  const buildRhGeneratePayload = useCallback((kind: "cra") => {
     if (!generateEmployeeId || !craPeriodMonth) {
       setSaveMessage("Choisis un collaborateur et une periode.");
       return null;
@@ -1702,14 +1701,8 @@ export default function RhWorkspace({
       workedDaysCount: craDraftTotalDays,
       notes: craNotes,
       entries: entriesPayload,
-      discountGranted: invoiceSettings.discountGranted,
-      vatEnabled: invoiceSettings.vatEnabled,
-      amountAlreadyPaid:
-        invoiceSettings.amountAlreadyPaid.trim() === ""
-          ? 0
-          : Number(invoiceSettings.amountAlreadyPaid),
     };
-  }, [craDraftTotalDays, craDraftTotalHours, craEntries, craNotes, craPeriodMonth, generateEmployeeId, invoiceSettings]);
+  }, [craDraftTotalDays, craDraftTotalHours, craEntries, craNotes, craPeriodMonth, generateEmployeeId]);
 
   const handleGenerateRhCraPdf = useCallback(async () => {
     const payload = buildRhGeneratePayload("cra");
@@ -1738,36 +1731,6 @@ export default function RhWorkspace({
       });
     } finally {
       setCraGenerating(false);
-    }
-  }, [buildRhGeneratePayload, callRhDocumentsApi, refreshDashboardData]);
-
-  const handleGenerateRhInvoicePdf = useCallback(async () => {
-    const payload = buildRhGeneratePayload("facture");
-    if (!payload) return;
-    setInvoiceGenerating(true);
-    setSaveMessage(null);
-    try {
-      await callRhDocumentsApi("/api/rh/generated-documents", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(payload),
-      });
-      setGenerationResult({
-        tone: "success",
-        title: "Facture générée",
-        message: "La facture a été générée et ajoutée aux documents du collaborateur.",
-      });
-      await refreshDashboardData();
-    } catch (error) {
-      setGenerationResult({
-        tone: "error",
-        title: "Facture non générée",
-        message: error instanceof Error ? error.message : "Génération impossible.",
-      });
-    } finally {
-      setInvoiceGenerating(false);
     }
   }, [buildRhGeneratePayload, callRhDocumentsApi, refreshDashboardData]);
 
@@ -2063,7 +2026,6 @@ export default function RhWorkspace({
               billingProfiles={billingProfiles}
               employees={employees}
               craGenerating={craGenerating}
-              invoiceGenerating={invoiceGenerating}
               leaveGenerating={leaveGenerating}
               onGenerateLeavePdf={handleGenerateRhLeavePdf}
               // Le brouillon entier passe en un objet : l'editeur riche lit une quarantaine
@@ -2073,7 +2035,6 @@ export default function RhWorkspace({
               craMissionsLoading={craMissionsLoading}
               onGenerateEmployeeIdChange={setGenerateEmployeeId}
               onGenerateCraPdf={handleGenerateRhCraPdf}
-              onGenerateInvoicePdf={handleGenerateRhInvoicePdf}
               resetCraEditor={resetRhCraEditor}
               requests={requests}
               cancellingRequestId={cancellingRequestId}

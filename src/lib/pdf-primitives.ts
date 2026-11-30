@@ -65,7 +65,69 @@ const EURO_TOKEN = "__EURO__";
  * saisie contient un « € » — un espace aujourd'hui, un symbole ensuite. Uniformiser est une
  * decision produit, pas une factorisation.
  */
-export function normalizePdfText(value: string, options?: { euroSign?: boolean }) {
+/**
+ * Caracteres WinAnsi de la plage 0x80-0x9F, propre a cet encodage (au-dela de 0xA0, WinAnsi
+ * coincide avec Latin-1 : le code du caractere EST son code WinAnsi).
+ */
+const WIN_ANSI_EXTRA: Record<string, number> = {
+  "€": 0x80, // €
+  "…": 0x85, // …
+  "‘": 0x91, // ‘
+  "’": 0x92, // ’
+  "“": 0x93, // “
+  "”": 0x94, // ”
+  "•": 0x95, // •
+  "–": 0x96, // –
+  "—": 0x97, // —
+  "Œ": 0x8c, // Œ
+  "œ": 0x9c, // œ
+};
+
+/**
+ * Texte en encodage WinAnsi, ACCENTS COMPRIS : chaque caractere hors ASCII devient un
+ * echappement octal (`\351` pour « é »). La sortie reste ASCII, l'invariant du module tient.
+ *
+ * Les espaces insecables (dont l'espace fine que `toLocaleString("fr-FR")` met entre les
+ * milliers) deviennent des espaces. Un caractere absent de WinAnsi perd son accent s'il en
+ * a un, sinon devient une espace — comme le fait `normalizePdfText` pour tout le reste.
+ *
+ * Reserve a la facture, qui declare ses polices en WinAnsi (`createPdfString`, option
+ * `winAnsi`). Le CRA et la demande de conge n'y passent pas : leurs octets ne changent pas.
+ */
+function toWinAnsiPdfText(value: string) {
+  let output = "";
+  for (const char of value.normalize("NFC")) {
+    if (char === "(" || char === ")" || char === "\\") {
+      output += `\\${char}`;
+      continue;
+    }
+    const code = char.codePointAt(0) ?? 0;
+    if (code >= 0x20 && code <= 0x7e) {
+      output += char;
+      continue;
+    }
+    if (code === 0xa0 || code === 0x202f || code === 0x2009) {
+      output += " ";
+      continue;
+    }
+    const winAnsi = WIN_ANSI_EXTRA[char] ?? (code >= 0xa1 && code <= 0xff ? code : null);
+    if (winAnsi !== null) {
+      output += `\\${winAnsi.toString(8).padStart(3, "0")}`;
+      continue;
+    }
+    const stripped = char.normalize("NFD").replace(/[̀-ͯ]/g, "");
+    output += /^[\x20-\x7e]$/.test(stripped) ? stripped.replace(/[()\\]/g, "\\$&") : " ";
+  }
+  return output;
+}
+
+export function normalizePdfText(
+  value: string,
+  options?: { euroSign?: boolean; winAnsiText?: boolean },
+) {
+  if (options?.winAnsiText) {
+    return toWinAnsiPdfText(value);
+  }
   if (!options?.euroSign) {
     return value
       .normalize("NFD")
@@ -240,7 +302,7 @@ export function createTextCommand(
   y: number,
   font: "F1" | "F2",
   size: number,
-  options?: { euroSign?: boolean },
+  options?: { euroSign?: boolean; winAnsiText?: boolean },
 ) {
   return `BT /${font} ${size} Tf ${x} ${y} Td (${normalizePdfText(text, options)}) Tj ET`;
 }

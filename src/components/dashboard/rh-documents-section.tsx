@@ -71,7 +71,6 @@ type RhDocumentsSectionProps = {
   }[];
   employees: { id: string; full_name: string | null; email: string }[];
   craGenerating: boolean;
-  invoiceGenerating: boolean;
   leaveGenerating: boolean;
   onGenerateLeavePdf: (payload: RhLeaveRequestPayload) => void | Promise<void>;
   craEditor: ReturnType<typeof useCraEditor>;
@@ -79,7 +78,6 @@ type RhDocumentsSectionProps = {
   craMissionsLoading: boolean;
   onGenerateEmployeeIdChange: (value: string) => void;
   onGenerateCraPdf: () => void | Promise<void>;
-  onGenerateInvoicePdf: () => void | Promise<void>;
   resetCraEditor: () => void;
   requests: RequestRow[];
   cancellingRequestId: string | null;
@@ -138,7 +136,6 @@ export function RhDocumentsSection({
   billingProfiles,
   employees,
   craGenerating,
-  invoiceGenerating,
   leaveGenerating,
   onGenerateLeavePdf,
   craEditor,
@@ -146,7 +143,6 @@ export function RhDocumentsSection({
   craMissionsLoading,
   onGenerateEmployeeIdChange,
   onGenerateCraPdf,
-  onGenerateInvoicePdf,
   resetCraEditor,
   requests,
   cancellingRequestId,
@@ -441,13 +437,11 @@ export function RhDocumentsSection({
             billingProfiles={billingProfiles}
             employees={employees}
             craGenerating={craGenerating}
-            invoiceGenerating={invoiceGenerating}
             craEditor={craEditor}
             craCalendarCells={craCalendarCells}
             craMissionsLoading={craMissionsLoading}
             onGenerateEmployeeIdChange={onGenerateEmployeeIdChange}
             onGenerateCraPdf={onGenerateCraPdf}
-            onGenerateInvoicePdf={onGenerateInvoicePdf}
             resetCraEditor={resetCraEditor}
           />
         ) : currentSubSection === "docs_conge" ? (

@@ -23,19 +23,21 @@ type RhCraInvoiceEditorProps = {
   billingProfiles: BillingProfileSummary[];
   employees: EmployeeOption[];
   craGenerating: boolean;
-  invoiceGenerating: boolean;
   /** Brouillon partage avec l'espace salarie. */
   craEditor: ReturnType<typeof useCraEditor>;
   craCalendarCells: CraCalendarCell[];
   craMissionsLoading: boolean;
   onGenerateEmployeeIdChange: (value: string) => void;
   onGenerateCraPdf: () => void | Promise<void>;
-  onGenerateInvoicePdf: () => void | Promise<void>;
   resetCraEditor: () => void;
 };
 
 /**
- * CRA et facture generes par le RH pour un collaborateur.
+ * CRA genere par le RH pour un collaborateur.
+ *
+ * Plus de facture depuis le 30/11/2026 : etablie par Jarvis Connect au nom du collaborateur,
+ * c'etait de l'autofacturation, qui suppose un mandat de chacun. Le collaborateur genere sa
+ * facture depuis son espace. Sans `onGenerateInvoicePdf`, l'editeur n'affiche pas l'onglet.
  *
  * Seuls les DEUX SELECTEURS sont propres au RH — quel collaborateur, quel profil de
  * facturation. Toute la saisie est ensuite celle de l'espace salarie : le meme calendrier,
@@ -50,13 +52,11 @@ export function RhCraInvoiceEditor({
   billingProfiles,
   employees,
   craGenerating,
-  invoiceGenerating,
   craEditor,
   craCalendarCells,
   craMissionsLoading,
   onGenerateEmployeeIdChange,
   onGenerateCraPdf,
-  onGenerateInvoicePdf,
   resetCraEditor,
 }: RhCraInvoiceEditorProps) {
   const employeeChosen = Boolean(generateEmployeeId);
@@ -70,8 +70,8 @@ export function RhCraInvoiceEditor({
   return (
     <div className="space-y-6">
       <div className="rounded-app-control bg-app-surface-hover px-4 py-3 text-app-sm text-app-text-secondary">
-        Cette page permet de generer un CRA et une facture PDF a partir de la meme periode de
-        travail.
+        Cette page permet de generer le CRA d&apos;un collaborateur. Sa facture, il la genere
+        lui-meme depuis son espace.
       </div>
 
       <div className="max-w-5xl">
@@ -109,15 +109,14 @@ export function RhCraInvoiceEditor({
             {employeeChosen && !billingProfile ? (
               <p className="mt-4 rounded-app-control border border-rejected-line bg-rejected-soft px-4 py-3 text-app-sm text-rejected">
                 Ce collaborateur n&apos;a pas de profil de facturation. Renseigne-le avant de
-                generer un CRA ou une facture.
+                generer un CRA.
               </p>
             ) : null}
 
             {employeeChosen && !craMissionsLoading && craEditor.craMissions.length === 0 ? (
               <p className="mt-4 rounded-app-control border border-pending-line bg-pending-soft px-4 py-3 text-app-sm text-pending">
                 Ce collaborateur n&apos;a aucune entreprise cliente enregistree. La saisie reste
-                possible en journees, mais la facture ne pourra pas etre detaillee par
-                entreprise.
+                possible en journees, sans detail par entreprise.
               </p>
             ) : null}
           </CardContent>
@@ -133,9 +132,7 @@ export function RhCraInvoiceEditor({
           onSelectCra={() => {}}
           resetCraEditor={resetCraEditor}
           onGenerateCraPdf={onGenerateCraPdf}
-          onGenerateInvoicePdf={onGenerateInvoicePdf}
           craGenerating={craGenerating}
-          invoiceGenerating={invoiceGenerating}
           craCalendarMonth={craEditor.craCalendarMonth}
           craPeriodMonth={craEditor.craPeriodMonth}
           onCraCalendarMonthChange={craEditor.handleCraCalendarMonthChange}

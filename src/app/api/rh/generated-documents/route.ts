@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { canManageOwner } from "@/app/api/documents/_shared";
-import type { InvoiceLineInput } from "@/features/dashboard/salarie/invoice-totals";
 import {
   DAY_UNIT,
   parseCraEntries,
@@ -12,7 +11,6 @@ import {
 } from "@/lib/cra-entries";
 import { buildCraPdfBuffer } from "@/lib/cra-pdf";
 import {
-  buildInvoiceLinesFromEntries,
   loadEmployeeMissions,
   missionsCoveredByEntries,
   summarizeMissionCompanies,
@@ -21,7 +19,6 @@ import {
 import { buildEmployeeDocumentPath } from "@/lib/document-storage";
 import { notifyEmployeeOfDocument } from "@/lib/email";
 import { shouldNotify } from "@/lib/notification-preferences";
-import { buildInvoicePdfBuffer } from "@/lib/invoice-pdf";
 import { assertRhAccess } from "@/lib/rh-access";
 import { ApiError, withActor } from "@/lib/api-handler";
 import { readPdfLogoBase64 } from "@/lib/pdf-logo";
@@ -52,8 +49,6 @@ async function notifyEmployeeForGeneratedDocument(
 
 export const runtime = "nodejs";
 
-type GenerateKind = "cra" | "facture";
-
 type GeneratePayload = {
   kind?: unknown;
   employeeId?: unknown;
@@ -62,9 +57,6 @@ type GeneratePayload = {
   workedDaysCount?: unknown;
   notes?: unknown;
   entries?: unknown;
-  discountGranted?: unknown;
-  vatEnabled?: unknown;
-  amountAlreadyPaid?: unknown;
 };
 
 type GenerateEntryPayload = {
@@ -123,17 +115,6 @@ function buildWorkEntries(periodMonth: string, workedDaysCount: number): ParsedC
   return entries;
 }
 
-function parseAmountAlreadyPaid(value: unknown) {
-  if (value === undefined || value === null || value === "") {
-    return 0;
-  }
-  const parsed = Number(value);
-  if (!Number.isFinite(parsed) || parsed < 0) {
-    throw new Error("Le champ \"montant deja paye\" doit etre un nombre positif ou nul.");
-  }
-  return parsed;
-}
-
 type GeneratedDocumentUpsert = {
   employeeId: string;
   actorId: string;
@@ -145,7 +126,6 @@ type GeneratedDocumentUpsert = {
   fileName: string;
   sizeBytes: number;
   now: string;
-  /** « Genere par RH » au masculin pour le CRA, au feminin pour la facture. */
   reviewComment: string;
   alreadyValidatedMessage: string;
   insertErrorMessage: string;
@@ -154,9 +134,7 @@ type GeneratedDocumentUpsert = {
 /**
  * Cree ou remplace le document genere de la periode, et rend son identifiant.
  *
- * Ce bloc etait ecrit deux fois — une fois pour le CRA, une fois pour la facture — a trois
- * messages pres. Ce qui suit differe reellement entre les deux (mise a jour de
- * `cra_records`, contenu de l'evenement journalise) reste chez l'appelant.
+ * Il servait aussi a la facture generee par le RH, retiree le 30/11/2026.
  *
  * `previousStoragePath` n'est renseigne que si un document existait : l'appelant s'en sert
  * pour retirer l'ancien fichier, et le retirer alors qu'on vient d'inserer detruirait le
@@ -231,7 +209,7 @@ export const POST = withActor(
     const auth = { adminClient, actorId: user.id, actorRole: profile.role };
 
     const body = (await request.json().catch(() => null)) as GeneratePayload | null;
-    const kind = String(body?.kind ?? "").trim() as GenerateKind;
+    const kind = String(body?.kind ?? "").trim();
     const employeeId = String(body?.employeeId ?? "").trim();
     /**
      * Le profil de facturation est par defaut CELUI DU COLLABORATEUR : c'est le seul cas
@@ -243,16 +221,20 @@ export const POST = withActor(
       String(body?.billingProfileEmployeeId ?? "").trim() || employeeId;
     const periodMonthRaw = String(body?.periodMonth ?? "").trim();
     const notes = String(body?.notes ?? "").trim() || null;
-    const discountGranted = body?.discountGranted === true;
-    const vatEnabled = body?.vatEnabled === true;
-    let amountAlreadyPaid = 0;
-    try {
-      amountAlreadyPaid = parseAmountAlreadyPaid(body?.amountAlreadyPaid);
-    } catch (error) {
-      throw new ApiError(error instanceof Error ? error.message : "Montant deja paye invalide.", 400);
-    }
 
-    if (!["cra", "facture"].includes(kind)) {
+    /*
+      Seul le CRA se genere encore ici. La facture a ete retiree au RH le 30/11/2026 :
+      etablie par Jarvis Connect au nom du collaborateur, c'etait de l'autofacturation, qui
+      suppose un mandat de chaque collaborateur. Le collaborateur genere desormais seul sa
+      facture (api/salarie/factures/generate-pdf).
+    */
+    if (kind === "facture") {
+      throw new ApiError(
+        "La facture ne se genere plus cote RH : le collaborateur la genere depuis son espace.",
+        400,
+      );
+    }
+    if (kind !== "cra") {
       throw new ApiError("Type de document invalide.", 400);
     }
     if (!employeeId) {
@@ -294,7 +276,7 @@ export const POST = withActor(
 
     // `canManageOwner` ne verifie que l'affectation, pas les types de documents autorises.
     // Sans ce controle, un RH restreint a certains types pour un collaborateur pouvait quand
-    // meme lui generer un CRA ou une facture par ce chemin. Le code du type est `kind`.
+    // meme lui generer un CRA par ce chemin. Le code du type est `kind`.
     if (auth.actorRole !== "admin") {
       const { data: generatedType } = await auth.adminClient
         .from("document_types")
@@ -327,10 +309,8 @@ export const POST = withActor(
      * Le tarif journalier du profil de facturation est DEPRECIE depuis le multi-missions :
      * chaque entreprise cliente porte le sien. Il n'est plus exige a l'entree.
      *
-     * Il ne sert plus qu'au REPLI de la facture, quand aucune ligne ne porte de mission —
-     * un CRA du chemin historique. La verification est donc reportee la ou elle a un sens
-     * (branche facture, plus bas), au lieu de bloquer d'emblee un CRA parfaitement valide
-     * dont toutes les lignes ont une entreprise.
+     * Il n'est plus qu'imprime sur le CRA, tel qu'il est renseigne. Il servait aussi de
+     * REPLI a la facture generee par le RH, retiree le 30/11/2026.
      */
     const dailyRate = Number(billingProfile.daily_rate ?? 0);
 
@@ -387,310 +367,173 @@ export const POST = withActor(
     const documentDate = toDocumentDate();
     const storageBucket = "employee-documents";
 
-    if (kind === "cra") {
-      const logoRgbBase64 = await readPdfLogoBase64();
-      const { data: documentType, error: typeError } = await auth.adminClient
-        .from("document_types")
-        .select("id,label,active")
-        .eq("code", "cra")
-        .single();
-
-      if (typeError || !documentType || !documentType.active) {
-        throw new ApiError("Type CRA introuvable.", 400);
-      }
-
-      const periodStart = `${periodMonth}-01`;
-      const { data: existingCra, error: existingCraError } = await auth.adminClient
-        .from("cra_records")
-        .select("id,status,pdf_version,employee_document_id")
-        .eq("employee_id", employeeId)
-        .eq("period_month", periodStart)
-        .maybeSingle();
-
-      if (existingCraError) {
-        throw new ApiError(existingCraError.message, 400);
-      }
-
-      // Vérifie que le document lié au CRA "validé" est encore vivant. Sinon le CRA est orphelin et réutilisable.
-      let existingCraDocumentAlive = false;
-      if (existingCra?.status === "validated" && existingCra.employee_document_id) {
-        const { data: linkedDoc } = await auth.adminClient
-          .from("employee_documents")
-          .select("id,deleted_at")
-          .eq("id", existingCra.employee_document_id)
-          .maybeSingle();
-        existingCraDocumentAlive = Boolean(linkedDoc) && !linkedDoc?.deleted_at;
-      }
-
-      if (existingCra?.status === "validated" && existingCraDocumentAlive) {
-        throw new ApiError("Un CRA valide existe deja pour cette periode.", 400);
-      }
-
-      let craId = existingCra?.id ?? null;
-      let pdfVersion = existingCra?.pdf_version ?? 1;
-      if (!existingCra) {
-        const { data: insertedCra, error: insertCraError } = await auth.adminClient
-          .from("cra_records")
-          .insert({
-            employee_id: employeeId,
-            period_month: periodStart,
-            status: "draft",
-            ...billingProfile,
-            ...craCompanies,
-            worked_days_count: workedDaysCount,
-            notes,
-          })
-          .select("id,pdf_version")
-          .single();
-        if (insertCraError || !insertedCra) {
-          throw new ApiError(insertCraError?.message ?? "Creation du CRA impossible.", 400);
-        }
-        craId = insertedCra.id;
-        pdfVersion = insertedCra.pdf_version;
-      } else {
-        const { error: updateCraError } = await auth.adminClient
-          .from("cra_records")
-          .update({
-            status: "draft",
-            ...billingProfile,
-            ...craCompanies,
-            worked_days_count: workedDaysCount,
-            notes,
-            updated_at: now,
-          })
-          .eq("id", existingCra.id);
-        if (updateCraError) {
-          throw new ApiError(updateCraError.message, 400);
-        }
-      }
-
-      const { error: deleteEntriesError } = await auth.adminClient
-        .from("cra_entries")
-        .delete()
-        .eq("cra_id", craId);
-      if (deleteEntriesError) {
-        throw new ApiError(deleteEntriesError.message, 400);
-      }
-
-      const { error: insertEntriesError } = await auth.adminClient
-        .from("cra_entries")
-        .insert(entries.map((entry) => ({ cra_id: craId, ...entry })));
-      if (insertEntriesError) {
-        throw new ApiError(insertEntriesError.message, 400);
-      }
-
-      // Recapitulatif par entreprise, fige au moment du CRA. Vide quand aucune ligne ne
-      // porte de mission : le PDF retombe alors sur son rendu mono-entreprise.
-      let missionLines: Awaited<ReturnType<typeof syncCraMissionLines>>;
-      try {
-        missionLines = await syncCraMissionLines(auth.adminClient, craId, entries, missions);
-      } catch (syncError) {
-        throw new ApiError(
-          syncError instanceof Error ? syncError.message : "Recapitulatif par entreprise impossible.",
-          400,
-        );
-      }
-
-      const companyByMissionId = new Map(
-        missions.map((mission) => [mission.id, mission.company_name]),
-      );
-      const absenceDays = sumAbsenceDays(entries);
-
-      const nextPdfVersion = existingCra?.employee_document_id ? pdfVersion + 1 : pdfVersion;
-      const fileName = `cra-${periodMonth}-v${nextPdfVersion}.pdf`;
-      const storagePath = buildEmployeeDocumentPath({
-        employeeId,
-        documentTypeId: documentType.id,
-        periodMonth: periodStart,
-        fileName,
-      });
-      const pdfBuffer = buildCraPdfBuffer(
-        {
-          firstName: billingProfile.first_name,
-          lastName: billingProfile.last_name,
-          companyName: craCompanies.company_name,
-          esnPartenaire: craCompanies.esn_partenaire,
-          addressLine1: billingProfile.address_line_1,
-          addressLine2: billingProfile.address_line_2,
-          postalCode: billingProfile.postal_code,
-          city: billingProfile.city,
-          country: billingProfile.country,
-          phone: billingProfile.phone,
-          email: billingProfile.email,
-          siret: billingProfile.siret,
-          iban: billingProfile.iban,
-          bic: billingProfile.bic,
-          dailyRate,
-          workedDaysCount,
-          // Nul pour un CRA saisi en journees : la ligne d'heures du PDF reste alors absente.
-          workedHoursCount: totalHours,
-          // Cles de `sumAbsenceDays` : celles des colonnes de cra_records. Le PDF lisait
-          // `paid`, `sick`... qui n'existent pas : les absences s'imprimaient toujours a 0.
-          paidLeaveDays: absenceDays.paid_leave_days ?? 0,
-          sickLeaveDays: absenceDays.sick_leave_days ?? 0,
-          exceptionalLeaveDays: absenceDays.exceptional_leave_days ?? 0,
-          unpaidLeaveDays: absenceDays.unpaid_leave_days ?? 0,
-          periodMonth: periodStart,
-          notes,
-          entries: entries.map((entry) => ({
-            workDate: entry.work_date,
-            dayQuantity: Number(entry.day_quantity ?? 0),
-            hours: entry.hours,
-            absenceType: entry.absence_type,
-            label: entry.label,
-            companyName: entry.mission_id
-              ? (companyByMissionId.get(entry.mission_id) ?? null)
-              : null,
-            timeSlots: entry.time_slots,
-            overtimeHours: entry.overtime_hours,
-            nightOvertimeHours: entry.night_overtime_hours,
-          })),
-          // Vide => rendu strictement identique a l'historique mono-entreprise.
-          companies: missionLines.map((line) => ({
-            companyName: line.company_name,
-            esnPartenaire: line.esn_partenaire,
-            quantity: Number(line.quantity ?? 0),
-            unit: line.rate_unit === "hour" ? ("hour" as const) : ("day" as const),
-          })),
-        },
-        logoRgbBase64.trim(),
-      );
-
-      const { error: uploadError } = await auth.adminClient.storage
-        .from(storageBucket)
-        .upload(storagePath, pdfBuffer, {
-          contentType: "application/pdf",
-          upsert: false,
-        });
-      if (uploadError) {
-        throw new ApiError(uploadError.message, 400);
-      }
-      const { documentId, previousStoragePath } = await upsertGeneratedDocument(
-        auth.adminClient,
-        {
-          employeeId,
-          actorId: auth.actorId,
-          documentTypeId: documentType.id,
-          periodStart,
-          documentDate,
-          storageBucket,
-          storagePath,
-          fileName,
-          sizeBytes: pdfBuffer.byteLength,
-          now,
-          reviewComment: "Genere par RH",
-          alreadyValidatedMessage: "Le CRA de cette periode est deja valide.",
-          insertErrorMessage: "Insertion du CRA impossible.",
-        },
-      );
-
-      await auth.adminClient
-        .from("cra_records")
-        .update({
-          employee_document_id: documentId,
-          pdf_version: nextPdfVersion,
-          status: "validated",
-          validated_at: now,
-          updated_at: now,
-        })
-        .eq("id", craId);
-
-      if (previousStoragePath && previousStoragePath !== storagePath) {
-        await auth.adminClient.storage.from(storageBucket).remove([previousStoragePath]);
-      }
-
-      await auth.adminClient.from("document_events").insert({
-        document_id: documentId,
-        actor_id: auth.actorId,
-        event_type: "validated",
-        payload: {
-          generated_from: "cra",
-          cra_id: craId,
-          period_month: periodStart,
-          billing_profile_employee_id: billingProfileEmployeeId,
-        },
-      });
-
-      await notifyEmployeeForGeneratedDocument(auth.adminClient, {
-        employeeId,
-        actorId: auth.actorId,
-        documentLabel: documentType.label,
-        periodMonth: periodStart,
-      });
-
-      return NextResponse.json({ success: true, kind: "cra", documentId, craId });
-    }
-
+    const logoRgbBase64 = await readPdfLogoBase64();
     const { data: documentType, error: typeError } = await auth.adminClient
       .from("document_types")
       .select("id,label,active")
-      .eq("code", "facture")
+      .eq("code", "cra")
       .single();
+
     if (typeError || !documentType || !documentType.active) {
-      throw new ApiError("Type facture introuvable.", 400);
+      throw new ApiError("Type CRA introuvable.", 400);
     }
 
     const periodStart = `${periodMonth}-01`;
-    const issueDate = new Date();
-    const dueDate = new Date(issueDate);
-    dueDate.setDate(dueDate.getDate() + 30);
+    const { data: existingCra, error: existingCraError } = await auth.adminClient
+      .from("cra_records")
+      .select("id,status,pdf_version,employee_document_id")
+      .eq("employee_id", employeeId)
+      .eq("period_month", periodStart)
+      .maybeSingle();
 
-    // Une ligne par entreprise cliente, chacune dans son unite et avec son propre tarif —
-    // meme fonction que la facture du salarie, pour que le meme mois donne le meme montant
-    // quel que soit le cote qui l'emet.
-    //
-    // REPLI : quand aucune ligne ne porte de mission (CRA « n jours » du chemin historique,
-    // ou collaborateur sans mission enregistree), on retombe sur l'unique ligne construite
-    // depuis le profil de facturation, exactement comme avant.
-    const missionInvoiceLines = buildInvoiceLinesFromEntries(entries, missions);
+    if (existingCraError) {
+      throw new ApiError(existingCraError.message, 400);
+    }
 
-    // Repli impossible sans tarif : on le dit clairement, avec la marche a suivre.
-    if (!missionInvoiceLines.length && (!Number.isFinite(dailyRate) || dailyRate <= 0)) {
+    // Vérifie que le document lié au CRA "validé" est encore vivant. Sinon le CRA est orphelin et réutilisable.
+    let existingCraDocumentAlive = false;
+    if (existingCra?.status === "validated" && existingCra.employee_document_id) {
+      const { data: linkedDoc } = await auth.adminClient
+        .from("employee_documents")
+        .select("id,deleted_at")
+        .eq("id", existingCra.employee_document_id)
+        .maybeSingle();
+      existingCraDocumentAlive = Boolean(linkedDoc) && !linkedDoc?.deleted_at;
+    }
+
+    if (existingCra?.status === "validated" && existingCraDocumentAlive) {
+      throw new ApiError("Un CRA valide existe deja pour cette periode.", 400);
+    }
+
+    let craId = existingCra?.id ?? null;
+    let pdfVersion = existingCra?.pdf_version ?? 1;
+    if (!existingCra) {
+      const { data: insertedCra, error: insertCraError } = await auth.adminClient
+        .from("cra_records")
+        .insert({
+          employee_id: employeeId,
+          period_month: periodStart,
+          status: "draft",
+          ...billingProfile,
+          ...craCompanies,
+          worked_days_count: workedDaysCount,
+          notes,
+        })
+        .select("id,pdf_version")
+        .single();
+      if (insertCraError || !insertedCra) {
+        throw new ApiError(insertCraError?.message ?? "Creation du CRA impossible.", 400);
+      }
+      craId = insertedCra.id;
+      pdfVersion = insertedCra.pdf_version;
+    } else {
+      const { error: updateCraError } = await auth.adminClient
+        .from("cra_records")
+        .update({
+          status: "draft",
+          ...billingProfile,
+          ...craCompanies,
+          worked_days_count: workedDaysCount,
+          notes,
+          updated_at: now,
+        })
+        .eq("id", existingCra.id);
+      if (updateCraError) {
+        throw new ApiError(updateCraError.message, 400);
+      }
+    }
+
+    const { error: deleteEntriesError } = await auth.adminClient
+      .from("cra_entries")
+      .delete()
+      .eq("cra_id", craId);
+    if (deleteEntriesError) {
+      throw new ApiError(deleteEntriesError.message, 400);
+    }
+
+    const { error: insertEntriesError } = await auth.adminClient
+      .from("cra_entries")
+      .insert(entries.map((entry) => ({ cra_id: craId, ...entry })));
+    if (insertEntriesError) {
+      throw new ApiError(insertEntriesError.message, 400);
+    }
+
+    // Recapitulatif par entreprise, fige au moment du CRA. Vide quand aucune ligne ne
+    // porte de mission : le PDF retombe alors sur son rendu mono-entreprise.
+    let missionLines: Awaited<ReturnType<typeof syncCraMissionLines>>;
+    try {
+      missionLines = await syncCraMissionLines(auth.adminClient, craId, entries, missions);
+    } catch (syncError) {
       throw new ApiError(
-        "Aucune entreprise cliente avec un tarif pour ce collaborateur : ajoute-lui une entreprise avant de generer une facture.",
+        syncError instanceof Error ? syncError.message : "Recapitulatif par entreprise impossible.",
         400,
       );
     }
 
-    const invoiceLines: InvoiceLineInput[] = missionInvoiceLines.length
-      ? missionInvoiceLines
-      : [
-          {
-            label: craCompanies.company_name ?? "Client",
-            quantity: workedDaysCount,
-            rate: dailyRate,
-            unit: "day" as const,
-          },
-        ];
+    const companyByMissionId = new Map(
+      missions.map((mission) => [mission.id, mission.company_name]),
+    );
+    const absenceDays = sumAbsenceDays(entries);
 
-    const fileName = `facture-${periodMonth}-${Date.now()}.pdf`;
+    const nextPdfVersion = existingCra?.employee_document_id ? pdfVersion + 1 : pdfVersion;
+    const fileName = `cra-${periodMonth}-v${nextPdfVersion}.pdf`;
     const storagePath = buildEmployeeDocumentPath({
       employeeId,
       documentTypeId: documentType.id,
       periodMonth: periodStart,
       fileName,
     });
-
-    const pdfBuffer = buildInvoicePdfBuffer({
-      invoiceNumber: periodMonth.replace(/-/g, ""),
-      issueDate: issueDate.toISOString(),
-      dueDate: dueDate.toISOString(),
-      firstName: billingProfile.first_name,
-      lastName: billingProfile.last_name,
-      addressLine1: billingProfile.address_line_1,
-      addressLine2: billingProfile.address_line_2,
-      postalCode: billingProfile.postal_code,
-      city: billingProfile.city,
-      country: billingProfile.country,
-      siret: billingProfile.siret,
-      iban: billingProfile.iban,
-      bic: billingProfile.bic,
-      periodMonth: periodStart,
-      lines: invoiceLines,
-      discountGranted,
-      vatEnabled,
-      amountAlreadyPaid,
-    });
+    const pdfBuffer = buildCraPdfBuffer(
+      {
+        firstName: billingProfile.first_name,
+        lastName: billingProfile.last_name,
+        companyName: craCompanies.company_name,
+        esnPartenaire: craCompanies.esn_partenaire,
+        addressLine1: billingProfile.address_line_1,
+        addressLine2: billingProfile.address_line_2,
+        postalCode: billingProfile.postal_code,
+        city: billingProfile.city,
+        country: billingProfile.country,
+        phone: billingProfile.phone,
+        email: billingProfile.email,
+        siret: billingProfile.siret,
+        iban: billingProfile.iban,
+        bic: billingProfile.bic,
+        dailyRate,
+        workedDaysCount,
+        // Nul pour un CRA saisi en journees : la ligne d'heures du PDF reste alors absente.
+        workedHoursCount: totalHours,
+        // Cles de `sumAbsenceDays` : celles des colonnes de cra_records. Le PDF lisait
+        // `paid`, `sick`... qui n'existent pas : les absences s'imprimaient toujours a 0.
+        paidLeaveDays: absenceDays.paid_leave_days ?? 0,
+        sickLeaveDays: absenceDays.sick_leave_days ?? 0,
+        exceptionalLeaveDays: absenceDays.exceptional_leave_days ?? 0,
+        unpaidLeaveDays: absenceDays.unpaid_leave_days ?? 0,
+        periodMonth: periodStart,
+        notes,
+        entries: entries.map((entry) => ({
+          workDate: entry.work_date,
+          dayQuantity: Number(entry.day_quantity ?? 0),
+          hours: entry.hours,
+          absenceType: entry.absence_type,
+          label: entry.label,
+          companyName: entry.mission_id
+            ? (companyByMissionId.get(entry.mission_id) ?? null)
+            : null,
+          timeSlots: entry.time_slots,
+          overtimeHours: entry.overtime_hours,
+          nightOvertimeHours: entry.night_overtime_hours,
+        })),
+        // Vide => rendu strictement identique a l'historique mono-entreprise.
+        companies: missionLines.map((line) => ({
+          companyName: line.company_name,
+          esnPartenaire: line.esn_partenaire,
+          quantity: Number(line.quantity ?? 0),
+          unit: line.rate_unit === "hour" ? ("hour" as const) : ("day" as const),
+        })),
+      },
+      logoRgbBase64.trim(),
+    );
 
     const { error: uploadError } = await auth.adminClient.storage
       .from(storageBucket)
@@ -714,11 +557,22 @@ export const POST = withActor(
         fileName,
         sizeBytes: pdfBuffer.byteLength,
         now,
-        reviewComment: "Generee par RH",
-        alreadyValidatedMessage: "La facture de cette periode est deja validee.",
-        insertErrorMessage: "Insertion de la facture impossible.",
+        reviewComment: "Genere par RH",
+        alreadyValidatedMessage: "Le CRA de cette periode est deja valide.",
+        insertErrorMessage: "Insertion du CRA impossible.",
       },
     );
+
+    await auth.adminClient
+      .from("cra_records")
+      .update({
+        employee_document_id: documentId,
+        pdf_version: nextPdfVersion,
+        status: "validated",
+        validated_at: now,
+        updated_at: now,
+      })
+      .eq("id", craId);
 
     if (previousStoragePath && previousStoragePath !== storagePath) {
       await auth.adminClient.storage.from(storageBucket).remove([previousStoragePath]);
@@ -729,15 +583,9 @@ export const POST = withActor(
       actor_id: auth.actorId,
       event_type: "validated",
       payload: {
-        generated_from: "invoice",
+        generated_from: "cra",
+        cra_id: craId,
         period_month: periodStart,
-        worked_days_count: workedDaysCount,
-        daily_rate: dailyRate,
-        discount_granted: discountGranted,
-        discount_rate: discountGranted ? 0.02 : 0,
-        vat_enabled: vatEnabled,
-        vat_rate: vatEnabled ? 0.2 : 0,
-        amount_already_paid: amountAlreadyPaid,
         billing_profile_employee_id: billingProfileEmployeeId,
       },
     });
@@ -749,7 +597,7 @@ export const POST = withActor(
       periodMonth: periodStart,
     });
 
-    return NextResponse.json({ success: true, kind: "facture", documentId });
+    return NextResponse.json({ success: true, kind: "cra", documentId, craId });
   },
   { missingSession: "Session RH manquante." },
 )
