@@ -31,7 +31,16 @@ type OfferFormFieldsProps<TForm extends OfferFormBase> = {
    * du compte, le champ n'a donc pas lieu d'exister.
    */
   showCompanyName: boolean;
+  /**
+   * Habillage des champs et des libelles. Par defaut, celui des espaces d'origine (fond
+   * clair code en dur) ; la console administrateur passe ses propres jetons, qui suivent
+   * le theme clair ou sombre.
+   */
+  inputClassName?: string;
+  labelClassName?: string;
 };
+
+const DEFAULT_LABEL_CLASS = "text-[#0A1A2F]/80";
 
 const DEFAULT_PLACEHOLDERS: Record<OfferFieldKey, string> = {
   title: "Développeur Full Stack",
@@ -60,6 +69,8 @@ export function OfferFormFields<TForm extends OfferFormBase>({
   idPrefix,
   placeholders,
   showCompanyName,
+  inputClassName = FIELD_CLASS,
+  labelClassName = DEFAULT_LABEL_CLASS,
 }: OfferFormFieldsProps<TForm>) {
   const placeholderFor = (key: OfferFieldKey) =>
     placeholders?.[key] ?? DEFAULT_PLACEHOLDERS[key];
@@ -75,7 +86,7 @@ export function OfferFormFields<TForm extends OfferFormBase>({
     options?: { required?: boolean; type?: string },
   ) => (
     <div className="space-y-2">
-      <Label htmlFor={`${idPrefix}offer-${key}`} className="text-[#0A1A2F]/80">
+      <Label htmlFor={`${idPrefix}offer-${key}`} className={labelClassName}>
         {label}
       </Label>
       <Input
@@ -86,7 +97,7 @@ export function OfferFormFields<TForm extends OfferFormBase>({
         onChange={(event) =>
           setForm((prev) => ({ ...prev, [key]: event.target.value }))
         }
-        className={FIELD_CLASS}
+        className={inputClassName}
         placeholder={placeholderFor(key)}
       />
     </div>
@@ -97,7 +108,7 @@ export function OfferFormFields<TForm extends OfferFormBase>({
       {field("title", "Titre", { required: true })}
 
       <div className="space-y-2">
-        <Label htmlFor={`${idPrefix}offer-description`} className="text-[#0A1A2F]/80">
+        <Label htmlFor={`${idPrefix}offer-description`} className={labelClassName}>
           Description
         </Label>
         <Textarea
@@ -107,7 +118,7 @@ export function OfferFormFields<TForm extends OfferFormBase>({
           onChange={(event) =>
             setForm((prev) => ({ ...prev, description: event.target.value }))
           }
-          className={FIELD_CLASS}
+          className={inputClassName}
           placeholder={placeholderFor("description")}
           rows={4}
         />

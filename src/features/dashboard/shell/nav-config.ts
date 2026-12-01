@@ -1,10 +1,12 @@
 import {
   BookOpen,
+  Briefcase,
   CircleHelp,
   FileText,
   FolderClosed,
   LayoutDashboard,
   MessageSquare,
+  Network,
   Settings,
   Users,
   type LucideIcon,
@@ -26,7 +28,7 @@ import {
  * mes-offres) : elles sont rattachees en alias a l'entree equivalente.
  */
 
-export type ConsoleRole = "rh" | "salarie";
+export type ConsoleRole = "rh" | "salarie" | "admin";
 
 export type ConsoleNavChild = {
   label: string;
@@ -69,8 +71,12 @@ export type ConsoleNavConfig = {
    * liens vers une conversation precise (`?c=<id>`).
    */
   messagesHref: string;
-  /** Page CRA & Facture de l'espace. Destination de l'encart « Nouveautés » actuel. */
-  craHref: string;
+  /**
+   * Page CRA & Facture de l'espace. Destination de l'encart « Nouveautés » actuel.
+   * Absente (espace administrateur) : l'encart, qui ne concerne que les CRA, n'est pas
+   * affiche.
+   */
+  craHref?: string;
   /**
    * Guide d'utilisation de l'espace, servi comme fichier statique depuis `public/`.
    * Alimente l'entree « Documentation » du pied de la barre laterale.
@@ -82,9 +88,9 @@ export type ConsoleNavConfig = {
   /**
    * Centre d'aide de l'espace : la FAQ de la console. Alimente l'entree « Centre
    * d'aide » du pied de la barre laterale. Propre au role, comme le guide : chaque
-   * espace a sa page, dans son propre shell.
+   * espace a sa page, dans son propre shell. Absent : l'entree reste grisee.
    */
-  helpHref: string;
+  helpHref?: string;
   /**
    * Libelle du dernier fil d'Ariane pour les routes qui n'ont pas d'entree
    * de navigation dediee (fiche collaborateur, parametres...).
@@ -168,9 +174,10 @@ export const CONSOLE_FOOTER: ConsoleFooter = {
 export function getConsoleFooter(config: ConsoleNavConfig): ConsoleFooter {
   return {
     ...CONSOLE_FOOTER,
-    note: CONSOLE_FOOTER.note
-      ? { ...CONSOLE_FOOTER.note, href: config.craHref }
-      : undefined,
+    note:
+      CONSOLE_FOOTER.note && config.craHref
+        ? { ...CONSOLE_FOOTER.note, href: config.craHref }
+        : undefined,
     links: [
       ...CONSOLE_FOOTER.links,
       { label: "Centre d'aide", href: config.helpHref, icon: CircleHelp },
@@ -424,9 +431,56 @@ export const SALARIE_NAV_CONFIG: ConsoleNavConfig = {
   },
 };
 
+/* ---------------------------------------------------------------------------
+ * Espace administrateur
+ *
+ * Remplace, le 01/12/2026, la page unique /dashboard : une longue colonne de cartes
+ * (profil, comptes, affectations, offres, notes techniques) aux couleurs d'avant la
+ * console. Une page par sujet, dans le meme shell que les espaces RH et salarie.
+ *
+ * Ni centre d'aide ni guide : l'entree reste grisee, faute de contenu propre a l'admin.
+ * Pas d'encart « Nouveautés » non plus : il annonce une fonction du CRA, sans objet ici.
+ * ------------------------------------------------------------------------ */
+
+export const ADMIN_NAV_CONFIG: ConsoleNavConfig = {
+  role: "admin",
+  roleLabel: "Espace administrateur",
+  rootHref: "/dashboard/admin",
+  rootLabel: "Administration",
+  settingsHref: "/dashboard/admin/parametres",
+  settingsLabel: "Paramètres",
+  messagesHref: "/dashboard/admin/messages",
+  groups: [
+    {
+      label: "Vue d'ensemble",
+      items: [
+        { label: "Tableau de bord", href: "/dashboard/admin", icon: LayoutDashboard },
+        { label: "Messages", href: "/dashboard/admin/messages", icon: MessageSquare },
+      ],
+    },
+    {
+      label: "Gestion",
+      items: [
+        { label: "Utilisateurs", href: "/dashboard/admin/utilisateurs", icon: Users },
+        { label: "Affectations RH", href: "/dashboard/admin/affectations", icon: Network },
+        { label: "Offres d'emploi", href: "/dashboard/admin/offres", icon: Briefcase },
+      ],
+    },
+    {
+      label: "Compte",
+      items: [{ label: "Paramètres", href: "/dashboard/admin/parametres", icon: Settings }],
+    },
+  ],
+  resolveLeafLabel(pathname) {
+    if (pathname === "/dashboard/admin/parametres") return "Paramètres";
+    return null;
+  },
+};
+
 export const CONSOLE_NAV_CONFIGS: Record<ConsoleRole, ConsoleNavConfig> = {
   rh: RH_NAV_CONFIG,
   salarie: SALARIE_NAV_CONFIG,
+  admin: ADMIN_NAV_CONFIG,
 };
 
 /* ---------------------------------------------------------------------------

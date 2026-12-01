@@ -37,3 +37,27 @@ export type AdminUserActivityRow = {
 export type AdminOfferEditFormState = JobOfferFormState & {
   status: string;
 };
+
+/** Un compte tel que l'affiche la console administrateur : profil + activite de connexion. */
+export type AdminUserView = {
+  id: string;
+  email: string;
+  fullName: string | null;
+  role: string | null;
+  professionalStatus: string | null;
+  companyName: string | null;
+  /** URL publique de la photo, ou `null` pour les initiales. */
+  avatarUrl: string | null;
+  activity?: AdminUserActivityRow;
+};
+
+/** Actions sur un compte, portees par le workspace (appels serveur, confirmations). */
+export type AdminUserActions = {
+  onStatusChange: (user: AdminUserView, status: "pending" | "verified" | "rejected") => void | Promise<void>;
+  onRoleChange: (user: AdminUserView, role: string) => void | Promise<void>;
+  /** Rend `true` si le mot de passe a ete change. */
+  onResetPassword: (user: AdminUserView, password: string) => Promise<boolean>;
+  onDelete: (user: AdminUserView) => void | Promise<void>;
+  /** Compte sur lequel une action est en cours : ses boutons sont desactives. */
+  busyUserId: string | null;
+};

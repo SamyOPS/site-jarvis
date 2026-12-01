@@ -126,7 +126,7 @@ export function SettingsWorkspace({ role }: SettingsWorkspaceProps) {
 
       if (cancelled) return;
 
-      if (error || !data || data.role !== role || data.professional_status !== "verified") {
+      if (error || !data || data.role !== role || (role !== "admin" && data.professional_status !== "verified")) {
         router.push("/auth");
         return;
       }

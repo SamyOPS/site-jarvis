@@ -21,6 +21,7 @@ export const CONSOLE_THEME_STORAGE_KEY = "jarvis-console-theme";
 export const CONSOLE_ROUTE_PREFIXES = [
   "/dashboard/rh",
   "/dashboard/salarie",
+  "/dashboard/admin",
 ] as const;
 
 /**

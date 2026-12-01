@@ -376,13 +376,13 @@ export async function notifyUnreadMessages(params: UnreadMessagesNotificationPar
     ? `Bonjour ${escapeHtml(params.recipientName)},`
     : "Bonjour,";
 
-  // L'admin n'a pas d'ecran de messagerie : on le renvoie a son tableau de bord.
+  // L'admin a sa messagerie dans la console depuis le 01/12/2026.
   const messagesPath =
     params.recipientRole === "rh"
       ? "/dashboard/rh/messages"
       : params.recipientRole === "salarie"
         ? "/dashboard/salarie/messages"
-        : "/dashboard";
+        : "/dashboard/admin/messages";
   const link = buildDashboardLink(messagesPath);
 
   const plural = params.totalCount > 1 ? "s" : "";

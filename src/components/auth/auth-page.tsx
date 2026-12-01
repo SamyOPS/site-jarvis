@@ -114,7 +114,7 @@ async function bootstrapProfile(
 }
 
 const getDashboardPath = (role?: string | null) => {
-  if (role === "admin") return "/dashboard";
+  if (role === "admin") return "/dashboard/admin";
   if (role === "professional") return "/dashboard/pro";
   if (role === "salarie") return "/dashboard/salarie";
   if (role === "rh") return "/dashboard/rh";

@@ -70,9 +70,10 @@ export function MessagesWorkspace({ role }: MessagesWorkspaceProps) {
 
       if (cancelled) return;
 
-      // Meme garde que les deux espaces : le bon role ET un compte verifie. La
-      // messagerie n'est pas une porte derobee vers la console.
-      if (error || !data || data.role !== role || data.professional_status !== "verified") {
+      // Meme garde que les espaces : le bon role ET un compte verifie — sauf pour
+      // l'administrateur, que le serveur exempte aussi de la verification. La messagerie
+      // n'est pas une porte derobee vers la console.
+      if (error || !data || data.role !== role || (role !== "admin" && data.professional_status !== "verified")) {
         router.push("/auth");
         return;
       }
