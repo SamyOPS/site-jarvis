@@ -239,10 +239,10 @@ export function ConsoleSidebar({
       </nav>
 
       {/*
-        Pied : encart d'annonce, liens d'aide, mention legale.
+        Pied : liens d'aide, mention legale.
 
-        Entierement masque quand la barre est repliee — a 64px de large, l'encart serait
-        illisible et les liens tronques.
+        Entierement masque quand la barre est repliee — a 64px de large, les liens
+        seraient tronques.
 
         Une entree sans `href` n'est PAS un lien : toutes n'ont pas de destination. Rendre
         un <a> vers nulle part donnerait un lien qui parait actif et ne fait rien ; on
@@ -254,37 +254,6 @@ export function ConsoleSidebar({
       */}
       {!collapsed && (
         <div className="shrink-0 border-t border-app-line px-3 py-4">
-          {/* Filet separant l'annonce des liens d'aide : deux blocs de nature differente. */}
-          {footer.note && (
-            <div className="mb-4 border-b border-app-line pb-4">
-              <p className="text-app-2xs font-medium tracking-wider text-app-text-muted uppercase">
-                {footer.note.eyebrow}
-              </p>
-              <p className="mt-2 text-app-xs font-semibold text-app-text">
-                {footer.note.title}
-              </p>
-              <p className="mt-1 text-app-xs text-app-text-muted">
-                {footer.note.description}
-              </p>
-              {footer.note.href ? (
-                <Link
-                  href={footer.note.href}
-                  onClick={onNavigate}
-                  className="mt-2 inline-block text-app-xs text-app-text-secondary underline underline-offset-2 transition-colors hover:text-app-text focus-visible:outline-app"
-                >
-                  {footer.note.linkLabel}
-                </Link>
-              ) : (
-                <span
-                  aria-disabled="true"
-                  className="mt-2 inline-block text-app-xs text-app-text-muted"
-                >
-                  {footer.note.linkLabel}
-                </span>
-              )}
-            </div>
-          )}
-
           {/* Meme gabarit que les entrees de navigation : icone 16px, gap-3, hauteur 32px. */}
           <ul className="space-y-1">
             {footer.links.map((link) => {

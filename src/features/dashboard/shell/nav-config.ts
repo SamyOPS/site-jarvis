@@ -72,12 +72,6 @@ export type ConsoleNavConfig = {
    */
   messagesHref: string;
   /**
-   * Page CRA & Facture de l'espace. Destination de l'encart « Nouveautés » actuel.
-   * Absente (espace administrateur) : l'encart, qui ne concerne que les CRA, n'est pas
-   * affiche.
-   */
-  craHref?: string;
-  /**
    * Guide d'utilisation de l'espace, servi comme fichier statique depuis `public/`.
    * Alimente l'entree « Documentation » du pied de la barre laterale.
    *
@@ -119,18 +113,7 @@ export type ConsoleFooterLink = {
   external?: boolean;
 };
 
-/** Encart d'annonce en pied de barre laterale. Masque tant que `title` est absent. */
-export type ConsoleFooterNote = {
-  /** Surtitre en petites capitales. */
-  eyebrow: string;
-  title: string;
-  description: string;
-  linkLabel: string;
-  href?: string;
-};
-
 export type ConsoleFooter = {
-  note?: ConsoleFooterNote;
   links: ConsoleFooterLink[];
   /** Mention legale, en tout bas. */
   legal: string;
@@ -138,22 +121,8 @@ export type ConsoleFooter = {
 
 /**
  * Part commune du pied de barre laterale : elle ne depend pas du role.
- *
- * L'encart reprend la forme de la maquette (surtitre, titre, une phrase, un lien). Son
- * texte annonce une fonctionnalite REELLE de la console — annoncer une release qui
- * n'existe pas serait une fausse communication produit. A mettre a jour quand la
- * nouveaute suivante arrive.
- *
- * Sa destination n'est pas fixee ici : elle depend du role, et c'est `getConsoleFooter`
- * qui la resout. L'entree « Documentation » suit la meme logique.
  */
 export const CONSOLE_FOOTER: ConsoleFooter = {
-  note: {
-    eyebrow: "Nouveautés",
-    title: "CRA heure par heure",
-    description: "Détaillez vos journées en créneaux commentés : le PDF les reprend jour par jour.",
-    linkLabel: "Ouvrir CRA & Facture",
-  },
   // Les deux entrees du pied (« Centre d'aide », « Documentation ») dependent du role :
   // `getConsoleFooter` les ajoute.
   links: [],
@@ -165,19 +134,14 @@ export const CONSOLE_FOOTER: ConsoleFooter = {
 /**
  * Pied de barre laterale pour un espace donne.
  *
- * Trois elements dependent du role, et c'est tout : l'encart d'annonce, qui mene a la
- * page CRA & Facture de l'espace courant, l'entree « Centre d'aide », qui ouvre la FAQ de
- * l'espace, et l'entree « Documentation », qui ouvre le guide du role. Sans
+ * Deux elements dependent du role, et c'est tout : l'entree « Centre d'aide », qui ouvre
+ * la FAQ de l'espace, et l'entree « Documentation », qui ouvre le guide du role. Sans
  * `documentationHref`, cette derniere reste affichee mais grisee —
  * l'emplacement ne disparait pas de l'interface parce qu'un guide manque.
  */
 export function getConsoleFooter(config: ConsoleNavConfig): ConsoleFooter {
   return {
     ...CONSOLE_FOOTER,
-    note:
-      CONSOLE_FOOTER.note && config.craHref
-        ? { ...CONSOLE_FOOTER.note, href: config.craHref }
-        : undefined,
     links: [
       ...CONSOLE_FOOTER.links,
       { label: "Centre d'aide", href: config.helpHref, icon: CircleHelp },
@@ -203,7 +167,6 @@ export const RH_NAV_CONFIG: ConsoleNavConfig = {
   settingsHref: "/dashboard/rh/parametres",
   settingsLabel: "Paramètres",
   messagesHref: "/dashboard/rh/messages",
-  craHref: "/dashboard/rh/documents/cra-facture",
   documentationHref: "/docs/guide-espace-rh.pdf",
   helpHref: "/dashboard/rh/aide",
   groups: [
@@ -334,7 +297,6 @@ export const SALARIE_NAV_CONFIG: ConsoleNavConfig = {
   settingsHref: "/dashboard/salarie/parametres",
   settingsLabel: "Paramètres",
   messagesHref: "/dashboard/salarie/messages",
-  craHref: "/dashboard/salarie/documents/cra-facture",
   documentationHref: "/docs/guide-espace-salarie.pdf",
   helpHref: "/dashboard/salarie/aide",
   groups: [
@@ -439,7 +401,6 @@ export const SALARIE_NAV_CONFIG: ConsoleNavConfig = {
  * console. Une page par sujet, dans le meme shell que les espaces RH et salarie.
  *
  * Ni centre d'aide ni guide : l'entree reste grisee, faute de contenu propre a l'admin.
- * Pas d'encart « Nouveautés » non plus : il annonce une fonction du CRA, sans objet ici.
  * ------------------------------------------------------------------------ */
 
 export const ADMIN_NAV_CONFIG: ConsoleNavConfig = {
