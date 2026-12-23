@@ -93,7 +93,9 @@ function buildWorkEntries(periodMonth: string, workedDaysCount: number): ParsedC
 
   while (entries.length < workedDaysCount) {
     if (cursor.getUTCMonth() !== monthStart.getUTCMonth()) {
-      throw new Error("Impossible de repartir le nombre de jours travailles sur la periode.");
+      // Saisie du RH (plus de jours que de jours ouvres) : 400 avec son message, et non une
+      // Error simple que `withActor` masquerait en 500 generique.
+      throw new ApiError("Impossible de repartir le nombre de jours travailles sur la periode.", 400);
     }
     const dayOfWeek = cursor.getUTCDay();
     if (dayOfWeek !== 0 && dayOfWeek !== 6) {

@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight, CircleAlert } from "lucide-react";
 
@@ -11,22 +12,24 @@ import {
 } from "@/components/auth/auth-styles";
 import Footer from "@/components/vitrine/footer";
 import Menu from "@/components/vitrine/menu";
+import { SKIP_TARGET_ID, SkipLink } from "@/components/vitrine/skip-link";
 import { VITRINE_FONT_VARS } from "@/features/vitrine/fonts";
-import { getCvSupabaseClient } from "@/lib/cv-supabase";
+import { listPublishedOffers, type PublishedJobOffer } from "@/lib/cv-supabase";
 
+/*
+  Sans effet sur le rendu, qui lit `searchParams` et se fait donc a chaque visite : ce
+  sont les OFFRES qui sont gardees une minute en cache (`listPublishedOffers`).
+*/
 export const revalidate = 60;
 
-type JobOffer = {
-  id: string;
-  title: string;
-  company_name: string | null;
-  client: string | null;
-  location: string | null;
-  contract_type: string | null;
-  description: string | null;
-  status: string | null;
-  created_at: string;
+export const metadata: Metadata = {
+  title: "Offres d'emploi",
+  description:
+    "Toutes les offres d'emploi ouvertes chez Jarvis Connect, ESN spécialisée dans le support informatique, le développement et l'infogérance. Postulez en ligne.",
+  alternates: { canonical: "/offres" },
 };
+
+type JobOffer = PublishedJobOffer;
 
 type OffresPageProps = {
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
@@ -55,25 +58,10 @@ const getOfferSector = (offer: JobOffer) => {
   return sectorRules.find(({ keywords }) => keywords.some((keyword) => haystack.includes(keyword)))?.sector ?? "Secteur non renseigné";
 };
 
-async function fetchOffers(): Promise<{ offers: JobOffer[]; error: string | null }> {
-  try {
-    const client = getCvSupabaseClient();
-    const { data, error } = await client
-      .from("appels_offres")
-      .select("id,title,company_name,client,location,contract_type,description,status,created_at")
-      .eq("status", "published")
-      .is("deleted_at", null)
-      .order("created_at", { ascending: false });
-
-    if (error) return { offers: [], error: error.message };
-    return { offers: (data ?? []) as JobOffer[], error: null };
-  } catch (err) {
-    return { offers: [], error: err instanceof Error ? err.message : "Erreur inconnue" };
-  }
-}
-
 export default async function OffresPage({ searchParams }: OffresPageProps) {
-  const { offers, error } = await fetchOffers();
+  // Le detail d'une panne (variable manquante, base injoignable) reste dans les journaux
+  // du serveur : la page n'affiche qu'un message generique.
+  const { offers, failed: error } = await listPublishedOffers();
   const params = searchParams ? await searchParams : {};
   const query = getParam(params, "q").trim().toLowerCase();
   const selectedLocation = getParam(params, "location");
@@ -110,6 +98,8 @@ export default async function OffresPage({ searchParams }: OffresPageProps) {
         className={`${VITRINE_FONT_VARS} min-h-dvh overflow-x-hidden bg-white text-zinc-900`}
         style={{ fontFamily: "var(--font-geist-sans)" }}
       >
+        {/* Premier arret de la tabulation : saute la barre jusqu'au contenu. */}
+        <SkipLink />
         {/* Barre : logo + Contactez nous + burger + panneau */}
         <Menu />
 
@@ -118,7 +108,7 @@ export default async function OffresPage({ searchParams }: OffresPageProps) {
           `position: fixed` et ne reserve donc rien: sans cette marge elle
           recouvrirait le titre.
         */}
-        <main className="px-6 pb-16 pt-32 sm:px-12 sm:pb-20 sm:pt-40 lg:pb-24">
+        <main id={SKIP_TARGET_ID} className="px-6 pb-16 pt-32 sm:px-12 sm:pb-20 sm:pt-40 lg:pb-24">
           <div className="mx-auto w-full max-w-6xl">
             <div className="mb-12 max-w-3xl sm:mb-16">
               <h1>
@@ -136,8 +126,11 @@ export default async function OffresPage({ searchParams }: OffresPageProps) {
               <div className={`${MESSAGE} mb-10 max-w-3xl`}>
                 <CircleAlert aria-hidden className="mt-1 h-4 w-4 shrink-0" />
                 <div>
-                  <p className="font-semibold">Erreur</p>
-                  <p>{error}</p>
+                  <p className="font-semibold">Offres momentanément indisponibles</p>
+                  <p>
+                    Les offres d&apos;emploi ne peuvent pas être affichées pour le moment. Merci de
+                    réessayer dans quelques instants.
+                  </p>
                 </div>
               </div>
             )}
@@ -150,12 +143,14 @@ export default async function OffresPage({ searchParams }: OffresPageProps) {
                 <input
                   type="search"
                   name="q"
+                  aria-label="Rechercher une offre"
                   defaultValue={getParam(params, "q")}
                   placeholder="Rechercher une offre, une mission, une techno..."
                   className={`${FIELD} min-w-0 sm:col-span-2 lg:col-span-1`}
                 />
                 <select
                   name="location"
+                  aria-label="Filtrer par ville"
                   defaultValue={selectedLocation}
                   className={`${FIELD} min-w-0 cursor-pointer`}
                 >
@@ -166,6 +161,7 @@ export default async function OffresPage({ searchParams }: OffresPageProps) {
                 </select>
                 <select
                   name="contract"
+                  aria-label="Filtrer par type de contrat"
                   defaultValue={selectedContract}
                   className={`${FIELD} min-w-0 cursor-pointer`}
                 >
@@ -187,7 +183,7 @@ export default async function OffresPage({ searchParams }: OffresPageProps) {
                     key={offer.id}
                     className="flex min-w-0 flex-col border-t border-zinc-900 pb-12 pt-6"
                   >
-                    <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs font-semibold uppercase tracking-[0.2em] text-zinc-900/50">
+                    <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs font-semibold uppercase tracking-[0.2em] text-zinc-900/70">
                       <span className="max-w-full break-words text-zinc-900">
                         {offer.contract_type ?? "Contrat"}
                       </span>
@@ -227,7 +223,7 @@ export default async function OffresPage({ searchParams }: OffresPageProps) {
               </div>
             ) : !error ? (
               <p className="max-w-3xl border-t border-zinc-900/25 pt-6 font-quote text-xl italic leading-snug text-zinc-500">
-                Aucune offre ne correspond a votre recherche. Vous pouvez ajuster les filtres ou nous contacter pour une candidature spontanee.
+                Aucune offre ne correspond à votre recherche. Vous pouvez ajuster les filtres ou nous contacter pour une candidature spontanée.
               </p>
             ) : null}
           </div>

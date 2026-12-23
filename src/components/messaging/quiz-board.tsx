@@ -1,10 +1,11 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { Check, SkipForward, X } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import type { QuizSecret, QuizState } from "@/domain/games";
+import { QUIZ_SKIP_DELAY_SECONDS, type QuizSecret, type QuizState } from "@/domain/games";
 import { activePlayers } from "@/lib/multiplayer-turns";
 import { PLAYER_COLORS, PlayerStrip, type MultiplayerBoardProps } from "@/components/messaging/multiplayer-common";
 
@@ -21,6 +22,31 @@ export function QuizBoard({ game, interactive, pending, isCreator, nameOf, sendM
   const myAnswer = secret?.answers[String(state.round)];
   const previous = state.history[state.history.length - 1] ?? null;
   const waitingFor = activePlayers(state, state.scores.length).filter((index) => !state.answered.includes(index));
+
+  /*
+    Le créateur ne peut passer la question qu'après un délai (le serveur le vérifie) :
+    le bouton reste grisé avec un décompte jusque-là. L'horloge n'avance que pendant
+    cette attente, et s'arrête une fois le bouton disponible.
+  */
+  const awaitingSkip = isCreator && !finished && waitingFor.length > 0 && myAnswer !== undefined;
+  const openedAt = state.openedAt ? Date.parse(state.openedAt) : Number.NaN;
+  const [now, setNow] = useState<number | null>(null);
+  const skipWait = Number.isNaN(openedAt)
+    ? 0
+    : now === null
+      ? QUIZ_SKIP_DELAY_SECONDS
+      : Math.max(0, Math.ceil((openedAt + QUIZ_SKIP_DELAY_SECONDS * 1000 - now) / 1000));
+  const skipReady = skipWait === 0;
+  useEffect(() => {
+    if (!awaitingSkip || skipReady) return;
+    const tick = () => setNow(Date.now());
+    const first = window.setTimeout(tick, 0);
+    const interval = window.setInterval(tick, 1000);
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(interval);
+    };
+  }, [awaitingSkip, skipReady, state.openedAt]);
 
   return (
     <div className="space-y-4">
@@ -102,11 +128,17 @@ export function QuizBoard({ game, interactive, pending, isCreator, nameOf, sendM
             {waitingFor.length > 0 && (
               <span>En attente de {waitingFor.map((index) => nameOf(game.players[index])).join(", ")}.</span>
             )}
-            {/* Quelqu'un ne répond pas : le créateur ferme la question sans lui. */}
-            {isCreator && waitingFor.length > 0 && myAnswer !== undefined && (
-              <Button type="button" variant="outline" size="sm" disabled={pending} onClick={() => sendMove({ action: "skip" })}>
+            {/* Quelqu'un ne répond pas : le créateur ferme la question sans lui, passé le délai. */}
+            {awaitingSkip && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={pending || !skipReady}
+                onClick={() => sendMove({ action: "skip" })}
+              >
                 <SkipForward className="mr-2 h-4 w-4" />
-                Passer la question
+                {skipReady ? "Passer la question" : `Passer la question (${skipWait} s)`}
               </Button>
             )}
           </div>

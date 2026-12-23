@@ -1,12 +1,17 @@
 import type { Metadata } from "next";
 import Footer from "@/components/vitrine/footer";
 import Menu from "@/components/vitrine/menu";
+import { SKIP_TARGET_ID } from "@/components/vitrine/skip-link";
 
 export const metadata: Metadata = {
   title: "Mentions légales — Jarvis Connect",
   description:
     "Mentions légales du site Jarvis Connect : éditeur, hébergement, propriété intellectuelle, données personnelles.",
+  alternates: { canonical: "/mentions-legales" },
 };
+
+// Adresse de contact publiee sur le site (pied de page, offres d'emploi).
+const CONTACT_EMAIL = "am@jarvis-connect.fr";
 
 const editeur = [
   { label: "Raison sociale", value: "JARVIS CONNECT" },
@@ -21,6 +26,7 @@ const editeur = [
     value: "4 Avenue de la Libération, 60160 Montataire, France",
   },
   { label: "Date de création", value: "23 octobre 2022" },
+  { label: "Adresse e-mail", value: CONTACT_EMAIL },
 ];
 
 const hebergement = [
@@ -39,7 +45,7 @@ export default function MentionsLegalesPage() {
         <Menu />
 
         {/* Titre + date */}
-        <header className="px-6 pt-32 sm:px-12 sm:pt-40">
+        <header id={SKIP_TARGET_ID} className="px-6 pt-32 sm:px-12 sm:pt-40">
           <h1 className="text-center text-[clamp(2.5rem,9vw,8rem)] font-bold uppercase leading-[0.95] tracking-tight">
             Mentions légales
           </h1>
@@ -153,7 +159,16 @@ export default function MentionsLegalesPage() {
               </p>
               <p>
                 {
-                  "Pour exercer ces droits, vous pouvez contacter JARVIS CONNECT à l'adresse postale de son siège social ou via le formulaire de contact disponible sur le site."
+                  "Pour exercer ces droits, vous pouvez contacter JARVIS CONNECT à l'adresse postale de son siège social ou par e-mail à l'adresse "
+                }
+                <a
+                  href={`mailto:${CONTACT_EMAIL}`}
+                  className="underline underline-offset-2 hover:text-zinc-900"
+                >
+                  {CONTACT_EMAIL}
+                </a>
+                {
+                  ". Le détail des traitements figure dans la politique de confidentialité."
                 }
               </p>
               <p>

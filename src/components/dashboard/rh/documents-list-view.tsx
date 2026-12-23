@@ -16,7 +16,6 @@ const RH_SHARED_COLUMNS_STORAGE_KEY = "rh-documents-shared-columns";
 
 type RhDocumentsListViewProps = {
   storageScope?: string | null;
-  preferencesAuthToken?: string | null;
   showRhFolderTrash: boolean;
   rhTrashListItems: RhDocumentsListItem[];
   rhTrashedDocumentItems: RhDocumentsListItem[];
@@ -65,7 +64,6 @@ export function RhDocumentsListView({
   toolbar,
   onOpenReviewDialog,
   storageScope,
-  preferencesAuthToken,
   showRhFolderTrash,
   rhTrashListItems,
   rhTrashedDocumentItems,
@@ -93,7 +91,6 @@ export function RhDocumentsListView({
     <DocumentsExplorerList<RhDocumentRow>
       header={toolbar}
       storageScope={storageScope}
-      preferencesAuthToken={preferencesAuthToken}
       showTrash={showRhFolderTrash}
       trashFolderItems={rhTrashListItems}
       trashDocumentItems={rhTrashedDocumentItems}

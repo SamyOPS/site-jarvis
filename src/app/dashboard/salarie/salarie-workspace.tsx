@@ -1,12 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import type { Session, User } from "@supabase/supabase-js";
+import type { User } from "@supabase/supabase-js";
 
 import type { LeaveRequestPayload } from "@/components/dashboard/salarie/leave-request-editor";
 import { ConsoleLoadingSkeleton } from "@/components/console/feedback/loading-skeleton";
 import { ConsoleShell } from "@/components/console/shell/console-shell";
+import { ConsoleShellPlaceholder } from "@/components/console/shell/console-shell-placeholder";
 import { SalarieDocumentsSection } from "@/components/dashboard/salarie-documents-section";
 import { SalarieOffersSection } from "@/components/dashboard/salarie-offers-section";
 import { SalarieOverviewSection } from "@/components/dashboard/salarie-overview-section";
@@ -19,7 +20,7 @@ import { StatusNotice } from "@/components/dashboard/status-notice";
 import { Button } from "@/components/ui/button";
 import { useDocumentFolders } from "@/features/dashboard/documents/use-document-folders";
 import { useDocumentPreview } from "@/features/dashboard/documents/use-document-preview";
-import { createAuthorizedFetch } from "@/lib/dashboard-api";
+import { createAuthorizedFetch, getFreshAccessToken } from "@/lib/dashboard-api";
 import { useSalarieBilling } from "@/features/account/use-salarie-billing";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
@@ -77,13 +78,21 @@ type SalarieDashboardCache = {
 const SALARIE_DASHBOARD_CACHE_TTL_MS = 2 * 60 * 1000;
 let salarieDashboardCache: SalarieDashboardCache | null = null;
 
+/*
+  Dernier profil dont le role salarie a ete verifie dans cet onglet. Chaque page du menu
+  remonte l'espace : sans ce souvenir, le shell attendait a CHAQUE clic l'aller-retour de
+  verification du profil (cadre vide). Repris seulement pour le meme utilisateur que la
+  session locale ; la verification repart en arriere-plan et renvoie vers /auth si le
+  compte a perdu son acces entre-temps.
+*/
+let salarieVerifiedProfile: ProfileRow | null = null;
+
 export default function SalarieWorkspace({
   currentSection = defaultRouteProps.currentSection,
   currentSubSection = defaultRouteProps.currentSubSection,
   craFactureTab,
 }: SalarieWorkspaceRouteProps) {
   const router = useRouter();
-  const [session, setSession] = useState<Session | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<ProfileRow | null>(null);
   const [documentTypes, setDocumentTypes] = useState<DocumentTypeRow[]>([]);
@@ -176,8 +185,17 @@ export default function SalarieWorkspace({
     setHasCv(cache.hasCv);
   }, []);
 
-  const loadDashboardData = useCallback(async (profileId: string, accessToken?: string) => {
+  /*
+    Numero du dernier chargement lance. Plusieurs chargements peuvent se croiser
+    (rafraichissement silencieux sur cache, rechargement apres un depot...) : seule la
+    reponse du plus recent a le droit d'ecrire l'etat, sinon une reponse lente ecraserait
+    des donnees plus fraiches.
+  */
+  const loadSequenceRef = useRef(0);
+
+  const loadDashboardData = useCallback(async (profileId: string) => {
     if (!supabase) return;
+    const sequence = ++loadSequenceRef.current;
 
     const [documentTypesRes, requestsRes, documentsRes, applicationsRes, offersRes, cvRes] = await Promise.all([
       supabase
@@ -201,21 +219,24 @@ export default function SalarieWorkspace({
       supabase.from("profile_cvs").select("user_id").eq("user_id", profileId).maybeSingle(),
     ]);
 
+    if (sequence !== loadSequenceRef.current) return;
     if (documentTypesRes.error || requestsRes.error || documentsRes.error || applicationsRes.error || offersRes.error || cvRes.error) {
       throw new Error(documentTypesRes.error?.message ?? requestsRes.error?.message ?? documentsRes.error?.message ?? applicationsRes.error?.message ?? offersRes.error?.message ?? cvRes.error?.message ?? "Erreur de chargement");
     }
 
-    const effectiveAccessToken = accessToken ?? session?.access_token ?? null;
     const documentUploaderNamesByDocumentId = new Map<string, string>();
     const documentIds = (documentsRes.data ?? [])
       .map((row) => (row as { id: string }).id)
       .filter(Boolean);
-    if (effectiveAccessToken && documentIds.length) {
+    // Jeton redemande ici, au moment de l'appel : un jeton capture au montage expire au
+    // bout d'une heure, alors que la page reste ouverte bien plus longtemps.
+    const accessToken = documentIds.length ? await getFreshAccessToken() : null;
+    if (accessToken) {
       const uploadersResponse = await fetch("/api/salarie/documents/uploaders", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${effectiveAccessToken}`,
+          Authorization: `Bearer ${accessToken}`,
         },
         body: JSON.stringify({ documentIds }),
       });
@@ -320,16 +341,25 @@ export default function SalarieWorkspace({
       hasCv: Boolean((cvRes.data as { user_id?: string } | null)?.user_id),
     };
 
+    if (sequence !== loadSequenceRef.current) return;
     applyDashboardCache(nextCache);
     salarieDashboardCache = nextCache;
-  }, [applyDashboardCache, session?.access_token]);
+  }, [applyDashboardCache]);
 
+  /*
+    Montage : session, verification du role, puis donnees. L'effet ne depend plus d'aucun
+    etat qu'il ecrit lui-meme — il dependait du jeton de session, qu'il posait, et se
+    relancait donc une seconde fois, rechargeant tout en double. `cancelled` ecarte les
+    reponses arrivees apres demontage.
+  */
   useEffect(() => {
     const client = supabase;
     if (!client) return;
+    let cancelled = false;
     const load = async () => {
       setError(null);
       const { session, error: sessionError } = await safeGetClientSession(client);
+      if (cancelled) return;
       if (sessionError) {
         setError(sessionError.message);
         return;
@@ -338,13 +368,26 @@ export default function SalarieWorkspace({
         router.push("/auth");
         return;
       }
-      setSession(session);
       setUser(session.user);
+      const rememberedProfile =
+        salarieVerifiedProfile?.id === session.user.id ? salarieVerifiedProfile : null;
+      if (rememberedProfile) {
+        setProfile(rememberedProfile);
+        if (
+          salarieDashboardCache?.profileId === rememberedProfile.id &&
+          Date.now() - salarieDashboardCache.timestamp < SALARIE_DASHBOARD_CACHE_TTL_MS
+        ) {
+          applyDashboardCache(salarieDashboardCache);
+        }
+      }
       const { data: profileData, error: profileError } = await client.from("profiles").select("id,email,full_name,role,professional_status").eq("id", session.user.id).single();
+      if (cancelled) return;
       if (profileError || !profileData || profileData.role !== "salarie" || profileData.professional_status !== "verified") {
+        salarieVerifiedProfile = null;
         router.push("/auth");
         return;
       }
+      salarieVerifiedProfile = profileData;
       setProfile(profileData);
 
       const now = Date.now();
@@ -353,19 +396,24 @@ export default function SalarieWorkspace({
         now - (salarieDashboardCache?.timestamp ?? 0) < SALARIE_DASHBOARD_CACHE_TTL_MS;
       if (canUseCache && salarieDashboardCache) {
         applyDashboardCache(salarieDashboardCache);
-        void loadDashboardData(profileData.id, session.access_token).catch(() => {});
+        void loadDashboardData(profileData.id).catch(() => {});
         return;
       }
       setLoading(true);
       try {
-        await loadDashboardData(profileData.id, session.access_token);
+        await loadDashboardData(profileData.id);
       } catch (loadError) {
-        setError(loadError instanceof Error ? loadError.message : "Erreur de chargement");
+        if (!cancelled) {
+          setError(loadError instanceof Error ? loadError.message : "Erreur de chargement");
+        }
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     };
     void load();
+    return () => {
+      cancelled = true;
+    };
   }, [applyDashboardCache, loadDashboardData, router]);
 
   const loadCraItems = useCallback(async () => {
@@ -475,7 +523,6 @@ export default function SalarieWorkspace({
   }, [requests]);
 
   const renameDocument = useCallback(async (document: DocumentRow) => {
-    if (!supabase) return;
     if (document.status === "validated") {
       setActionMessage("Ce document est valide par le RH et ne peut plus etre modifie.");
       return;
@@ -487,16 +534,23 @@ export default function SalarieWorkspace({
     setSavingDocumentId(document.id);
     setActionMessage(null);
 
-    const { error: updateError } = await supabase
-      .from("employee_documents")
-      .update({
-        file_name: nextName.trim(),
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", document.id);
-
-    if (updateError) {
-      setActionMessage(updateError.message);
+    // Par l'API et non par une mise a jour directe de `employee_documents` : la base
+    // n'accorde aucune ecriture sur cette table au navigateur. L'ancienne mise a jour
+    // PostgREST n'a jamais abouti, faute de policy d'ecriture.
+    let renamedFileName = nextName.trim();
+    try {
+      const payload = (await callSalarieApi(
+        `/api/salarie/documents/${encodeURIComponent(document.id)}/rename`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ fileName: renamedFileName }),
+        },
+      )) as { document?: { id: string; file_name: string } } | null;
+      // Le serveur peut normaliser le nom : c'est le sien qui fait foi.
+      renamedFileName = payload?.document?.file_name ?? renamedFileName;
+    } catch (renameError) {
+      setActionMessage(renameError instanceof Error ? renameError.message : "Renommage impossible.");
       setSavingDocumentId(null);
       return;
     }
@@ -506,7 +560,7 @@ export default function SalarieWorkspace({
         row.id === document.id
           ? {
             ...row,
-            fileName: nextName.trim(),
+            fileName: renamedFileName,
             updatedAt: new Date().toISOString(),
           }
           : row,
@@ -514,7 +568,7 @@ export default function SalarieWorkspace({
     );
     setSavingDocumentId(null);
     setActionMessage("Document renomme.");
-  }, []);
+  }, [callSalarieApi]);
 
   const openCommentDialog = useCallback((document: Pick<DocumentRow, "fileName" | "reviewComment">) => {
     if (!document.reviewComment) return;
@@ -590,18 +644,21 @@ export default function SalarieWorkspace({
   }, [callSalarieApi, loadDashboardData, profile]);
 
   const handleRestoreDocument = useCallback(async (document: DocumentRow) => {
-    if (!supabase || !profile) return;
+    if (!profile) return;
 
     setDeletingDocumentId(document.id);
     setActionMessage(null);
 
-    const { error } = await supabase
-      .from("employee_documents")
-      .update({ deleted_at: null, updated_at: new Date().toISOString() })
-      .eq("id", document.id);
-
-    if (error) {
-      setActionMessage(error.message);
+    // Meme raison que le renommage : la sortie de corbeille est une ecriture, elle passe
+    // par l'API.
+    try {
+      await callSalarieApi(`/api/salarie/documents/${encodeURIComponent(document.id)}/restore`, {
+        method: "POST",
+      });
+    } catch (restoreError) {
+      setActionMessage(
+        restoreError instanceof Error ? restoreError.message : "Restauration du document impossible.",
+      );
       setDeletingDocumentId(null);
       return;
     }
@@ -609,7 +666,7 @@ export default function SalarieWorkspace({
     setActionMessage("Document restaure.");
     setDeletingDocumentId(null);
     await loadDashboardData(profile.id);
-  }, [loadDashboardData, profile]);
+  }, [callSalarieApi, loadDashboardData, profile]);
 
   const handlePurgeDocument = useCallback(async (document: DocumentRow) => {
     if (!supabase || !profile) return;
@@ -1005,7 +1062,6 @@ export default function SalarieWorkspace({
 
   const handleSignOut = useCallback(async () => {
     if (!supabase) return;
-    setSession(null);
     setUser(null);
     setProfile(null);
     // Les preferences et l'identite sont propres au compte : on ne les laisse pas
@@ -1035,6 +1091,31 @@ export default function SalarieWorkspace({
       });
     }
   }, [currentSection, currentSubSection, loadBillingProfile, loadCraItems, loadMissions, profile]);
+
+  /*
+    Tant que le role salarie n'est pas confirme, le shell n'est PAS rendu : il annonce la
+    presence en ligne et charge l'identite des son montage, ce qu'un compte d'un autre role
+    arrive ici par erreur ne doit pas declencher. Un cadre vide tient la place, pour que la
+    page ne saute pas quand le shell arrive.
+  */
+  if (!profile) {
+    return (
+      <ConsoleShellPlaceholder>
+        {!supabase || error ? (
+          <StatusNotice
+            tone="error"
+            title="Erreur"
+            message={error ?? "Configuration Supabase manquante."}
+          />
+        ) : (
+          <ConsoleLoadingSkeleton
+            label="Chargement des données..."
+            showStats={currentSection === "overview"}
+          />
+        )}
+      </ConsoleShellPlaceholder>
+    );
+  }
 
   return (
     <ConsoleShell
@@ -1077,7 +1158,6 @@ export default function SalarieWorkspace({
           )}          {currentSection === "documents" && (
             <SalarieDocumentsSection
               storageScope={user?.id ?? profile?.id ?? null}
-              preferencesAuthToken={session?.access_token ?? null}
               currentSubSection={currentSubSection}
               documentsCardTitle={documentsCardTitle}
               craFactureTab={craFactureTab}
@@ -1204,8 +1284,9 @@ export default function SalarieWorkspace({
 
           <div className="space-y-4">
             <div className="space-y-1">
-              <label className="text-sm font-medium">Demande RH</label>
+              <label htmlFor="salarie-upload-request" className="text-sm font-medium">Demande RH</label>
               <select
+                id="salarie-upload-request"
                 value={selectedRequestId}
                 onChange={(event) => handleRequestSelection(event.target.value)}
                 className="h-10 w-full rounded-md border border-slate-300 px-3 text-sm"
@@ -1221,8 +1302,9 @@ export default function SalarieWorkspace({
 
             <div className="grid gap-4 md:grid-cols-2">
               <div className="space-y-1">
-                <label className="text-sm font-medium">Type de document</label>
+                <label htmlFor="salarie-upload-type" className="text-sm font-medium">Type de document</label>
                 <select
+                  id="salarie-upload-type"
                   value={uploadDocumentTypeId}
                   onChange={(event) => setUploadDocumentTypeId(event.target.value)}
                   disabled={Boolean(selectedUploadRequest)}
@@ -1236,10 +1318,11 @@ export default function SalarieWorkspace({
               </div>
 
               <div className="space-y-1">
-                <label className="text-sm font-medium">
+                <label htmlFor="salarie-upload-period" className="text-sm font-medium">
                   Periode {selectedUploadType?.requiresPeriod ? "(obligatoire)" : "(optionnelle)"}
                 </label>
                 <input
+                  id="salarie-upload-period"
                   type="month"
                   value={uploadPeriodMonth}
                   onChange={(event) => setUploadPeriodMonth(event.target.value)}
@@ -1258,8 +1341,9 @@ export default function SalarieWorkspace({
             )}
 
             <div className="space-y-1">
-              <label className="text-sm font-medium">Fichier</label>
+              <label htmlFor="salarie-upload-file" className="text-sm font-medium">Fichier</label>
               <input
+                id="salarie-upload-file"
                 type="file"
                 accept=".pdf,.png,.jpg,.jpeg,.doc,.docx"
                 onChange={(event) => setUploadFile(event.target.files?.[0] ?? null)}

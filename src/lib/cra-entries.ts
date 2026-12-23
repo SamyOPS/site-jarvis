@@ -8,6 +8,13 @@ import {
   sortCraTimeSlots,
   type CraTimeSlotDraft,
 } from "@/domain/cra";
+import { ApiError } from "@/lib/api-error";
+
+/*
+  Toutes les erreurs de ce module sont des `ApiError` (400 par defaut) : elles decrivent une
+  saisie a corriger, et leur message doit s'afficher. Une `Error` simple ressortirait en 500
+  « Erreur serveur. » depuis que `withActor` masque les erreurs imprevues.
+*/
 
 /** Types d'absence pointables sur le calendrier. */
 export const ABSENCE_TYPES = ["paid", "sick", "exceptional", "unpaid"] as const;
@@ -102,7 +109,7 @@ function parseOvertime(entry: CraEntryInput, index: number) {
   const overtimeText = hoursText(entry.overtimeHours);
   const nightText = hoursText(entry.nightOvertimeHours);
   const problem = craOvertimeError(overtimeText, nightText);
-  if (problem) throw new Error(`Ligne ${index + 1} : ${problem}`);
+  if (problem) throw new ApiError(`Ligne ${index + 1} : ${problem}`);
   const round = (value: string) => {
     const parsed = Math.round(Number(value) * 100) / 100;
     return value && parsed > 0 ? parsed : null;
@@ -117,7 +124,7 @@ function parseOvertime(entry: CraEntryInput, index: number) {
 function parseTimeSlots(value: unknown, index: number): CraTimeSlotDraft[] | null {
   if (value === undefined || value === null) return null;
   if (!Array.isArray(value)) {
-    throw new Error(`Les creneaux de la ligne ${index + 1} sont invalides.`);
+    throw new ApiError(`Les creneaux de la ligne ${index + 1} sont invalides.`);
   }
   if (!value.length) return null;
   const slots = value.map((slot) => {
@@ -129,7 +136,7 @@ function parseTimeSlots(value: unknown, index: number): CraTimeSlotDraft[] | nul
     };
   });
   const problem = craTimeSlotsError(slots);
-  if (problem) throw new Error(`Ligne ${index + 1} : ${problem}`);
+  if (problem) throw new ApiError(`Ligne ${index + 1} : ${problem}`);
   return sortCraTimeSlots(slots);
 }
 
@@ -174,7 +181,7 @@ export function parseCraEntries(
     const workDate = String(entry.workDate ?? "").trim();
     const parsedDate = new Date(workDate);
     if (!workDate || Number.isNaN(parsedDate.getTime())) {
-      throw new Error(`La date de la ligne ${index + 1} est invalide.`);
+      throw new ApiError(`La date de la ligne ${index + 1} est invalide.`);
     }
 
     const label = String(entry.label ?? "").trim() || null;
@@ -184,32 +191,32 @@ export function parseCraEntries(
     // entreprise » de la journee, ce que l'index unique garantit cote base.
     const rawAbsence = String(entry.absenceType ?? "").trim();
     if (rawAbsence && !isAbsenceType(rawAbsence)) {
-      throw new Error(`Le type d'absence de la ligne ${index + 1} est inconnu.`);
+      throw new ApiError(`Le type d'absence de la ligne ${index + 1} est inconnu.`);
     }
     const absenceType = rawAbsence ? (rawAbsence as CraAbsenceType) : null;
 
     const missionId = absenceType ? null : String(entry.missionId ?? "").trim() || null;
     if (missionId && !missionUnits.has(missionId)) {
-      throw new Error(`L'entreprise de la ligne ${index + 1} est inconnue.`);
+      throw new ApiError(`L'entreprise de la ligne ${index + 1} est inconnue.`);
     }
 
     if (absenceType) {
       const dayQuantity = Number(entry.dayQuantity);
       if (!Number.isFinite(dayQuantity) || dayQuantity <= 0 || dayQuantity > 1) {
-        throw new Error(
+        throw new ApiError(
           `La quantite de l'absence de la ligne ${index + 1} doit etre comprise entre 0 et 1.`,
         );
       }
       const absenceKey = `${work_date}|`;
       if (seen.has(absenceKey)) {
-        throw new Error(`Deux absences sont saisies le ${work_date}.`);
+        throw new ApiError(`Deux absences sont saisies le ${work_date}.`);
       }
       seen.add(absenceKey);
       if (parseTimeSlots(entry.timeSlots, index)) {
-        throw new Error(`Une absence ne se detaille pas en creneaux (ligne ${index + 1}).`);
+        throw new ApiError(`Une absence ne se detaille pas en creneaux (ligne ${index + 1}).`);
       }
       if (parseOvertime(entry, index).overtime_hours) {
-        throw new Error(`Une absence ne porte pas d'heures supplementaires (ligne ${index + 1}).`);
+        throw new ApiError(`Une absence ne porte pas d'heures supplementaires (ligne ${index + 1}).`);
       }
       return {
         work_date,
@@ -227,7 +234,7 @@ export function parseCraEntries(
     const overtime = parseOvertime(entry, index);
     const key = `${work_date}|${missionId ?? ""}`;
     if (seen.has(key)) {
-      throw new Error(
+      throw new ApiError(
         `La meme entreprise est saisie deux fois le ${work_date}. Regroupe les heures sur une seule ligne.`,
       );
     }
@@ -242,7 +249,7 @@ export function parseCraEntries(
       // du detail, quoi que le client ait envoye dans `hours`.
       const hours = timeSlots ? craSlotsHours(timeSlots) : Number(entry.hours);
       if (!Number.isFinite(hours) || hours <= 0 || hours > 24) {
-        throw new Error(
+        throw new ApiError(
           `Le nombre d'heures de la ligne ${index + 1} doit etre compris entre 0 et 24.`,
         );
       }
@@ -259,13 +266,13 @@ export function parseCraEntries(
     }
 
     if (timeSlots) {
-      throw new Error(
+      throw new ApiError(
         `Les creneaux horaires ne concernent que les missions facturees a l'heure (ligne ${index + 1}).`,
       );
     }
     const dayQuantity = Number(entry.dayQuantity);
     if (!Number.isFinite(dayQuantity) || dayQuantity <= 0 || dayQuantity > 1) {
-      throw new Error(`La quantite de la ligne ${index + 1} doit etre comprise entre 0 et 1.`);
+      throw new ApiError(`La quantite de la ligne ${index + 1} doit etre comprise entre 0 et 1.`);
     }
     return {
       work_date,
@@ -298,7 +305,7 @@ function assertNoOverlapAcrossMissions(entries: ParsedCraEntry[]) {
   }
   for (const [workDate, ranges] of rangesByDate) {
     if (craSlotsOverlapError(ranges)) {
-      throw new Error(`Le ${workDate}, deux creneaux se chevauchent entre deux entreprises.`);
+      throw new ApiError(`Le ${workDate}, deux creneaux se chevauchent entre deux entreprises.`);
     }
   }
 }

@@ -22,7 +22,9 @@ type BillingProfilePayload = {
 function getTimeUnit(value: unknown) {
   const raw = String(value ?? "").trim() || "day";
   if (raw !== "day" && raw !== "hour") {
-    throw new Error('Le champ "unite de saisie" est invalide.');
+    // ApiError : saisie a corriger, son message doit s'afficher (une Error simple sortirait
+    // en 500 generique).
+    throw new ApiError('Le champ "unite de saisie" est invalide.', 400);
   }
   return raw;
 }

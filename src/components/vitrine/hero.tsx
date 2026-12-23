@@ -2,10 +2,32 @@
 
 import { ArrowRight } from "lucide-react";
 import Image from "next/image";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { PILL_PRIMARY, TEXT_LINK, TRACE } from "@/components/auth/auth-styles";
+import { SKIP_TARGET_ID } from "@/components/vitrine/skip-link";
 import { CLIENT_LOGOS } from "@/features/vitrine/client-logos";
+
+const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
+
+function subscribeReducedMotion(onChange: () => void) {
+  const query = window.matchMedia(REDUCED_MOTION);
+  query.addEventListener("change", onChange);
+  return () => query.removeEventListener("change", onChange);
+}
+
+const readReducedMotion = () => window.matchMedia(REDUCED_MOTION).matches;
+
+/*
+  Cote serveur, la preference est inconnue : `null`. Rien d'anime n'est rendu tant que le
+  navigateur n'a pas repondu — c'est ce qui permet de ne JAMAIS monter la video pour un
+  visiteur qui a demande moins de mouvement (4,5 Mo epargnes).
+*/
+const reducedMotionOnServer = () => null;
+
+// Reacteur au repos : meme valeur que l'inclinaison nulle, pour que la transition parte
+// d'une liste de transformations identique.
+const NEUTRAL_TILT = "perspective(1200px) rotateY(0deg) rotateX(0deg) translateX(0px) translateY(0px)";
 
 /**
  * Hero de l'accueil, mise en page editoriale :
@@ -23,33 +45,67 @@ import { CLIENT_LOGOS } from "@/features/vitrine/client-logos";
  * le coin bas-droit de la video (a partir de 85 % de la largeur), qui sort du carre.
  */
 export default function Hero() {
-  const videoRef = useRef<HTMLVideoElement>(null);
+  const reactorRef = useRef<HTMLDivElement>(null);
+  const pointerRef = useRef({ x: 0, y: 0 });
+  const frameRef = useRef(0);
   const [ignited, setIgnited] = useState(false);
-  const [tilt, setTilt] = useState({ x: 0, y: 0 });
+  const reduceMotion = useSyncExternalStore<boolean | null>(
+    subscribeReducedMotion,
+    readReducedMotion,
+    reducedMotionOnServer,
+  );
+  const motionAllowed = reduceMotion === false;
+  // Mouvement réduit : réacteur allumé d'emblée, sans vidéo.
+  const lit = ignited || reduceMotion === true;
 
   // Bascule sur l'image du réacteur allumé pour simuler un allumage constant.
   const ignite = () => setIgnited(true);
 
+  // Filet de sécurité au cas où la vidéo ne se charge pas (lecture automatique bloquée,
+  // erreur réseau…).
   useEffect(() => {
-    const video = videoRef.current;
-    if (!video) return;
-
-    // Mouvement réduit : réacteur allumé d'emblée. Sinon, filet de sécurité au cas où la
-    // vidéo ne se charge pas (lecture automatique bloquée, erreur réseau…).
-    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const timer = window.setTimeout(ignite, reduceMotion ? 0 : 12000);
+    if (!motionAllowed) return;
+    const timer = window.setTimeout(() => setIgnited(true), 12000);
     return () => window.clearTimeout(timer);
-  }, []);
+  }, [motionAllowed]);
 
-  // Le réacteur s'incline légèrement en suivant le curseur (3D).
-  const handleMouseMove = (e: React.MouseEvent<HTMLElement>) => {
-    const { innerWidth, innerHeight } = window;
-    setTilt({ x: (e.clientX / innerWidth - 0.5) * 2, y: (e.clientY / innerHeight - 0.5) * 2 });
+  useEffect(() => () => cancelAnimationFrame(frameRef.current), []);
+
+  /*
+    Le réacteur s'incline légèrement en suivant le curseur (3D).
+
+    Écrit directement dans le style, au plus une fois par image : la version précédente
+    passait par un état React, et re-rendait tout le hero (bande de logos comprise) à
+    chaque événement `mousemove` — plusieurs centaines par seconde avec une souris rapide.
+  */
+  const applyTilt = () => {
+    frameRef.current = 0;
+    const reactor = reactorRef.current;
+    if (!reactor) return;
+    const { x, y } = pointerRef.current;
+    reactor.style.transform = `perspective(1200px) rotateY(${x * 4}deg) rotateX(${-y * 4}deg) translateX(${x * 8}px) translateY(${y * 8}px)`;
   };
-  const resetTilt = () => setTilt({ x: 0, y: 0 });
+
+  const handleMouseMove = (e: React.MouseEvent<HTMLElement>) => {
+    if (!motionAllowed) return;
+    const { innerWidth, innerHeight } = window;
+    pointerRef.current = {
+      x: (e.clientX / innerWidth - 0.5) * 2,
+      y: (e.clientY / innerHeight - 0.5) * 2,
+    };
+    if (!frameRef.current) frameRef.current = requestAnimationFrame(applyTilt);
+  };
+
+  const resetTilt = () => {
+    cancelAnimationFrame(frameRef.current);
+    frameRef.current = 0;
+    if (reactorRef.current) reactorRef.current.style.transform = NEUTRAL_TILT;
+  };
 
   return (
+    /* `id` : cible du lien d'évitement « Aller au contenu » (layout de la vitrine). */
     <section
+      id={SKIP_TARGET_ID}
       onMouseMove={handleMouseMove}
       onMouseLeave={resetTilt}
       className="relative flex min-h-dvh w-full flex-col overflow-hidden bg-white text-zinc-900"
@@ -105,25 +161,32 @@ export default function Hero() {
             bande de logos hors du premier écran.
         */}
         <div
+          ref={reactorRef}
           className="relative mx-auto aspect-square w-full max-w-sm transition-transform duration-300 ease-out [mask-image:radial-gradient(closest-side,black_70%,transparent)] sm:max-w-md lg:max-w-[min(100%,calc(100dvh-18rem))]"
-          style={{
-            transform: `perspective(1200px) rotateY(${tilt.x * 4}deg) rotateX(${-tilt.y * 4}deg) translateX(${tilt.x * 8}px) translateY(${tilt.y * 8}px)`,
-          }}
+          style={{ transform: NEUTRAL_TILT }}
         >
-          {/* Vidéo d'allumage, puis image du réacteur allumé qui prend le relais. */}
-          <video
-            ref={videoRef}
-            className={`absolute inset-0 h-full w-full object-cover mix-blend-multiply transition-opacity duration-1000 ${
-              ignited ? "opacity-0" : "opacity-100"
-            }`}
-            src="/Video/allumage_reacteur_v1.mp4"
-            autoPlay
-            muted
-            playsInline
-            preload="auto"
-            onEnded={ignite}
-          />
-          <div className={`absolute inset-0 transition-opacity duration-1000 ${ignited ? "opacity-100" : "opacity-0"}`}>
+          {/*
+            Vidéo d'allumage, puis image du réacteur allumé qui prend le relais.
+
+            Montée seulement quand le mouvement est permis : sous `prefers-reduced-motion`
+            elle n'existe pas, et ses 4,5 Mo ne sont jamais demandés. `preload="metadata"`
+            plutôt que `auto` : c'est la lecture automatique qui décide du chargement, pas
+            une mise en mémoire anticipée du fichier entier.
+          */}
+          {motionAllowed && (
+            <video
+              className={`absolute inset-0 h-full w-full object-cover mix-blend-multiply transition-opacity duration-1000 ${
+                lit ? "opacity-0" : "opacity-100"
+              }`}
+              src="/Video/allumage_reacteur_v1.mp4"
+              autoPlay
+              muted
+              playsInline
+              preload="metadata"
+              onEnded={ignite}
+            />
+          )}
+          <div className={`absolute inset-0 transition-opacity duration-1000 ${lit ? "opacity-100" : "opacity-0"}`}>
             <Image
               src="/Image/reacteur_ark_allume_de_fasse.png"
               alt="Réacteur Ark allumé"
@@ -151,7 +214,7 @@ export default function Hero() {
 
           {/* Flash de bloom au moment exact de l'allumage (centré par son animation ;
               masqué en mouvement réduit, où il resterait affiché sans s'éteindre). */}
-          {ignited && (
+          {lit && (
             <div
               aria-hidden
               className="animate-bloom pointer-events-none absolute left-1/2 top-1/2 h-[55%] w-[55%] rounded-full motion-reduce:hidden"

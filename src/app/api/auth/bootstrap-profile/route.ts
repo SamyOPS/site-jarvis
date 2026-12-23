@@ -75,8 +75,11 @@ export async function POST(request: Request) {
       .eq("id", user.id)
       .maybeSingle();
 
+    // Les messages de la base (tables, contraintes) partent dans les journaux, jamais dans
+    // la reponse : cette route est appelee juste apres une inscription, par n'importe qui.
     if (existingError) {
-      return NextResponse.json({ error: existingError.message }, { status: 400 });
+      console.error("[bootstrap-profile] lecture du profil impossible", existingError);
+      return NextResponse.json({ error: "Creation du profil impossible." }, { status: 400 });
     }
 
     if (existingProfile) {
@@ -91,7 +94,8 @@ export async function POST(request: Request) {
           .update(contactPatch)
           .eq("id", user.id);
         if (patchError) {
-          return NextResponse.json({ error: patchError.message }, { status: 400 });
+          console.error("[bootstrap-profile] completion du profil impossible", patchError);
+          return NextResponse.json({ error: "Mise a jour du profil impossible." }, { status: 400 });
         }
       }
 
@@ -120,17 +124,13 @@ export async function POST(request: Request) {
       .single();
 
     if (insertError || !insertedProfile) {
-      return NextResponse.json(
-        { error: insertError?.message ?? "Creation du profil impossible." },
-        { status: 400 },
-      );
+      console.error("[bootstrap-profile] insertion du profil impossible", insertError);
+      return NextResponse.json({ error: "Creation du profil impossible." }, { status: 400 });
     }
 
     return NextResponse.json({ profile: insertedProfile, created: true });
   } catch (error) {
-    return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Erreur serveur." },
-      { status: 500 },
-    );
+    console.error("[bootstrap-profile] erreur inattendue", error);
+    return NextResponse.json({ error: "Erreur serveur." }, { status: 500 });
   }
 }

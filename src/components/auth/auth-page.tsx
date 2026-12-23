@@ -197,10 +197,6 @@ export default function AuthPage({ defaultMode = "login" }: AuthPageProps) {
         return;
       }
 
-      let resolvedRole = (
-        session.user.user_metadata as { role?: string } | undefined
-      )?.role;
-
       const { data: profileRow } = await supabase
         .from("profiles")
         .select("role,professional_status")
@@ -209,14 +205,12 @@ export default function AuthPage({ defaultMode = "login" }: AuthPageProps) {
 
       if (!isMounted) return;
 
-      if (profileRow?.role) {
-        resolvedRole = profileRow.role;
-      }
+      // Le role et le statut viennent du profil SEUL. `user_metadata` n'est plus un repli :
+      // l'utilisateur peut le reecrire lui-meme via `auth.updateUser`, il ne prouve rien.
+      const resolvedRole = profileRow?.role ?? null;
       const access = resolveDashboardAccess(
         resolvedRole,
-          profileRow?.professional_status ??
-          ((session.user.user_metadata as { professional_status?: string } | undefined)
-            ?.professional_status ?? null)
+        profileRow?.professional_status ?? null,
       );
       if (!access.allowed) {
         setStatus({
@@ -270,10 +264,10 @@ export default function AuthPage({ defaultMode = "login" }: AuthPageProps) {
       return;
     }
 
-    let resolvedRole = (data.user?.user_metadata as { role?: string } | undefined)?.role;
-    let resolvedProfessionalStatus =
-      (data.user?.user_metadata as { professional_status?: string } | undefined)
-        ?.professional_status ?? null;
+    // Profil ou, a defaut, resultat de sa creation par le serveur : jamais `user_metadata`
+    // (voir plus bas).
+    let resolvedRole: string | null = null;
+    let resolvedProfessionalStatus: string | null = null;
 
     if (data.user) {
       const { data: profileRow, error: profileSelectError } = await supabase

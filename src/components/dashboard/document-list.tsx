@@ -40,7 +40,6 @@ type DashboardDocumentListProps<T extends DocumentListItem> = {
   renderActionCell?: (item: T) => ReactNode;
   storageKey?: string;
   storageScope?: string | null;
-  preferencesAuthToken?: string | null;
   createdAtLabel?: string;
   columnControlPlacement?: "stacked" | "inline";
   /** Contenu place a gauche de la barre d'outils : filtres, fil d'Ariane de dossiers... */
@@ -70,7 +69,6 @@ export function DashboardDocumentList<T extends DocumentListItem>({
   renderActionCell,
   storageKey,
   storageScope,
-  preferencesAuthToken,
   createdAtLabel = "Date de creation",
   columnControlPlacement = "stacked",
   toolbar,
@@ -105,7 +103,6 @@ export function DashboardDocumentList<T extends DocumentListItem>({
   const { visibleColumns, setVisibleColumns, columnsInitialized } = useColumnPreferences({
     storageKey,
     storageScope,
-    preferencesAuthToken,
   });
 
   /*

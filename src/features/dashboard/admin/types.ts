@@ -1,9 +1,4 @@
 import type { JobOfferFormState } from "@/domain/offers";
-import type { ProfileRow } from "@/domain/profiles";
-
-export type AdminProfileRow = ProfileRow & {
-  company_name: string | null;
-};
 
 export type AdminAssignmentUser = {
   id: string;

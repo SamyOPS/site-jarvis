@@ -7,9 +7,10 @@ import {
   gameForActor,
   loadGameForActor,
   resolveGameId,
-  saveSecret,
+  secretBuffer,
   startMultiplayerGame,
   updateGameIfUnchanged,
+  updateGameWithSecrets,
 } from "@/lib/messaging-games";
 import { GAME_ENGINES } from "@/lib/game-engines";
 
@@ -54,20 +55,27 @@ export const POST = withActor<RouteContext>(
     }
     if (row.player_two_id) throw new ApiError("La partie est déjà complète.", 409);
 
-    // Secrets tires au sort (personnages de Qui est-ce ?) : distribues AVANT de lancer la
-    // partie, pour qu'aucun coup ne puisse etre joue sans eux.
+    /*
+      Secrets tires au sort (personnages de Qui est-ce ?) : tires ICI, mais ecrits
+      seulement si ce lancement l'emporte. Deux invites qui rejoignent en meme temps
+      tiraient chacun des personnages : le perdant (409) ecrasait ceux du gagnant. Si
+      leur ecriture echoue, la partie est remise en attente (voir `updateGameWithSecrets`).
+    */
     const engine = GAME_ENGINES[row.game_type];
+    const secrets = secretBuffer(adminClient, row.id);
     if (engine.onStart) {
       const seats = { player_one: row.player_one_id, player_two: profile.id };
       await engine.onStart({
-        saveSecret: (seat, data) => saveSecret(adminClient, row.id, seats[seat], data),
+        saveSecret: (seat, data) => secrets.save(seats[seat], data),
       });
     }
 
-    const updated = await updateGameIfUnchanged(adminClient, row, {
-      player_two_id: profile.id,
-      status: "active",
-    });
+    const updated = await updateGameWithSecrets(
+      adminClient,
+      row,
+      { player_two_id: profile.id, status: "active" },
+      secrets,
+    );
     return NextResponse.json({ game: await gameForActor(adminClient, updated, profile.id) });
   },
   { missingSession: "Session manquante." },

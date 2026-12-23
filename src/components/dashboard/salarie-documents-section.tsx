@@ -37,7 +37,6 @@ type FilterOption = {
 
 type SalarieDocumentsSectionProps = {
   storageScope?: string | null;
-  preferencesAuthToken?: string | null;
   currentSubSection: string;
   documentsCardTitle: string;
   craFactureTab?: CraInvoiceTab;
@@ -129,7 +128,6 @@ type SalarieDocumentsSectionProps = {
 
 export function SalarieDocumentsSection({
   storageScope,
-  preferencesAuthToken,
   currentSubSection,
   documentsCardTitle,
   craFactureTab,
@@ -455,7 +453,6 @@ export function SalarieDocumentsSection({
         ) : (
           <SalarieDocumentsListView
             storageScope={storageScope}
-            preferencesAuthToken={preferencesAuthToken}
             showFolderTrash={showFolderTrash}
             documentTypeFilter={documentTypeFilter}
             documentPeriodFilter={documentPeriodFilter}

@@ -1,18 +1,36 @@
+/*
+  A FAIRE VALIDER : ce texte decrit les traitements reellement faits par le site (revu le
+  23/12/2026 d'apres le code : candidatures de /offres, espace securise, hebergement), mais
+  il engage la societe. Il doit etre relu et valide par la personne juridiquement
+  responsable des traitements (dirigeant ou conseil) avant toute mise en ligne, et mis a
+  jour a chaque nouveau formulaire, sous-traitant ou duree de conservation.
+*/
 import type { Metadata } from "next";
 import Footer from "@/components/vitrine/footer";
 import Menu from "@/components/vitrine/menu";
+import { SKIP_TARGET_ID } from "@/components/vitrine/skip-link";
 
 export const metadata: Metadata = {
   title: "Politique de confidentialité — Jarvis Connect",
   description:
     "Politique de confidentialité de Jarvis Connect : données collectées, finalités, durées de conservation et vos droits (RGPD).",
+  alternates: { canonical: "/politique-de-confidentialite" },
 };
+
+// Adresse de contact publiee sur le site (pied de page, offres d'emploi).
+const CONTACT_EMAIL = "am@jarvis-connect.fr";
 
 const donneesSite = [
   "Adresse IP et données techniques de connexion, enregistrées automatiquement par l'hébergeur dans ses journaux de sécurité. Le site lui-même ne dépose aucun cookie et n'intègre aucun traceur de mesure d'audience.",
-  "Candidatures aux offres d'emploi : nom, prénom, adresse e-mail, téléphone, prétention salariale et CV, accompagnés d'une empreinte non réversible de l'adresse IP d'envoi, destinée au seul plafonnement des envois automatisés.",
-  "Données du formulaire de contact : nom, prénom, adresse e-mail et contenu du message.",
-  "Adresse e-mail en cas d'inscription à la newsletter.",
+];
+
+const donneesCandidature = [
+  "Identité : nom et prénom.",
+  "Coordonnées : adresse e-mail et, si vous le renseignez, numéro de téléphone.",
+  "Prétention salariale annuelle.",
+  "CV (fichier PDF, DOC ou DOCX) et nom du fichier transmis.",
+  "Offre à laquelle vous postulez (identifiant et intitulé), date d'envoi et état de traitement de la candidature.",
+  "Empreinte de votre adresse IP d'envoi, calculée par hachage avec une clé secrète : l'adresse elle-même n'est jamais enregistrée. Cette empreinte sert uniquement à limiter les envois automatisés (nombre de candidatures par heure depuis une même connexion).",
 ];
 
 const donneesEspace = [
@@ -22,29 +40,36 @@ const donneesEspace = [
 ];
 
 const finalites = [
-  "Répondre aux demandes formulées via le formulaire de contact.",
+  "Gérer les candidatures aux offres d'emploi : réception, étude des profils, échanges avec les candidats et suivi du recrutement.",
+  "Répondre aux messages que vous nous adressez par e-mail.",
   "Gérer la relation commerciale, les prestations et le support.",
   "Gérer l'espace sécurisé réservé aux salariés et au service RH : dépôt, stockage et partage sécurisé de documents, et gestion administrative du personnel.",
-  "Envoyer la newsletter aux personnes qui y ont consenti.",
-  "Assurer la sécurité, la maintenance et l'amélioration du site.",
+  "Assurer la sécurité, la maintenance et l'amélioration du site, dont la protection du formulaire de candidature contre les envois automatisés.",
 ];
 
 const baseLegale = [
+  "Candidatures : les mesures précontractuelles prises à votre demande (article 6.1.b du RGPD), c'est-à-dire l'étude de votre candidature en vue d'un éventuel contrat de travail.",
   "L'exécution d'un contrat (relation salariale ou prestation).",
   "Le respect d'obligations légales (gestion administrative, RH et comptable).",
-  "Votre consentement (newsletter).",
-  "L'intérêt légitime de JARVIS CONNECT (sécurité et amélioration du site).",
+  "L'intérêt légitime de JARVIS CONNECT (sécurité et amélioration du site, protection du formulaire de candidature contre les envois automatisés).",
 ];
 
 const destinataires = [
-  "Le personnel habilité de JARVIS CONNECT, dont le service RH pour l'espace sécurisé.",
-  "Les sous-traitants techniques strictement nécessaires (notamment l'hébergeur).",
+  "Le personnel habilité de JARVIS CONNECT : les personnes chargées du recrutement pour les candidatures, le service RH pour l'espace sécurisé.",
+  "Les sous-traitants techniques strictement nécessaires, présentés à la section 6 (hébergement, base de données et stockage des fichiers, envoi des e-mails).",
   "Les autorités administratives ou judiciaires lorsque la loi l'exige.",
 ];
 
+const sousTraitants = [
+  "Vercel Inc. (440 N Barranca Ave #4133, Covina, CA 91723, États-Unis) : hébergement et exécution du site.",
+  "Supabase : base de données et stockage des fichiers (documents de l'espace sécurisé, candidatures et CV), sur des serveurs situés dans l'Union européenne (Suède et Allemagne).",
+  "OVH (France) : envoi des e-mails transactionnels du site, notamment la notification d'une nouvelle candidature à l'équipe de recrutement.",
+];
+
 const conservation = [
-  "Demandes de contact : jusqu'à 3 ans après le dernier échange.",
-  "Newsletter : jusqu'au retrait de votre consentement.",
+  "Candidatures (identité, coordonnées, prétention salariale, CV) : 2 ans au plus après le dernier contact avec le candidat, conformément aux recommandations de la CNIL, sauf demande de suppression de votre part avant ce terme.",
+  "Empreinte de l'adresse IP d'envoi : conservée avec la candidature à laquelle elle se rattache, et supprimée avec elle.",
+  "Messages reçus par e-mail : jusqu'à 3 ans après le dernier échange.",
   "Données et documents salariés / RH : pendant la durée de la relation, puis selon les durées légales de conservation applicables.",
   "Stockage local du navigateur (session de connexion, préférences d'affichage) : conservé jusqu'à votre déconnexion ou l'effacement des données du site depuis votre navigateur.",
 ];
@@ -53,7 +78,7 @@ const droits = [
   "Droit d'accès et de rectification.",
   "Droit à l'effacement et à la limitation du traitement.",
   "Droit à la portabilité de vos données.",
-  "Droit d'opposition et de retrait de votre consentement à tout moment.",
+  "Droit d'opposition au traitement de vos données.",
 ];
 
 export default function PolitiqueConfidentialitePage() {
@@ -64,12 +89,12 @@ export default function PolitiqueConfidentialitePage() {
         <Menu />
 
         {/* Titre + date */}
-        <header className="px-6 pt-32 sm:px-12 sm:pt-40">
+        <header id={SKIP_TARGET_ID} className="px-6 pt-32 sm:px-12 sm:pt-40">
           <h1 className="text-center text-[clamp(2.5rem,9vw,8rem)] font-bold uppercase leading-[0.95] tracking-tight">
             Politique de confidentialité
           </h1>
           <p className="mt-6 text-center text-sm text-zinc-500">
-            Mise à jour : 3 juillet 2026
+            Mise à jour : 23 décembre 2026
           </p>
         </header>
 
@@ -87,8 +112,15 @@ export default function PolitiqueConfidentialitePage() {
               </p>
               <p>
                 {
-                  "Pour toute question relative à vos données, vous pouvez contacter JARVIS CONNECT à l'adresse postale de son siège social ou via le formulaire de contact disponible sur le site."
+                  "Pour toute question relative à vos données, vous pouvez contacter JARVIS CONNECT à l'adresse postale de son siège social ou par e-mail à l'adresse "
                 }
+                <a
+                  href={`mailto:${CONTACT_EMAIL}`}
+                  className="underline underline-offset-2 hover:text-zinc-900"
+                >
+                  {CONTACT_EMAIL}
+                </a>
+                .
               </p>
             </div>
           </section>
@@ -101,6 +133,16 @@ export default function PolitiqueConfidentialitePage() {
               <p>Dans le cadre de la navigation sur le site :</p>
               <ul className="list-disc space-y-1 pl-6">
                 {donneesSite.map((item) => (
+                  <li key={item}>{item}</li>
+                ))}
+              </ul>
+              <p>
+                {
+                  "Lorsque vous postulez à une offre d'emploi depuis la page « Offres d'emploi » :"
+                }
+              </p>
+              <ul className="list-disc space-y-1 pl-6">
+                {donneesCandidature.map((item) => (
                   <li key={item}>{item}</li>
                 ))}
               </ul>
@@ -160,11 +202,21 @@ export default function PolitiqueConfidentialitePage() {
 
           <section>
             <h2 className="text-2xl font-semibold tracking-tight sm:text-3xl">
-              6. Hébergement et transferts hors UE
+              6. Sous-traitants, hébergement et transferts hors UE
             </h2>
             <p className="mt-4 leading-relaxed text-zinc-600">
               {
-                "Le site et les données associées sont hébergés par Vercel Inc. (440 N Barranca Ave #4133, Covina, CA 91723, États-Unis). Ce prestataire pouvant impliquer un transfert de données en dehors de l'Union européenne, JARVIS CONNECT veille à ce que des garanties appropriées soient mises en place (clauses contractuelles types de la Commission européenne ou mécanisme de certification équivalent)."
+                "JARVIS CONNECT fait appel aux sous-traitants suivants, qui traitent les données pour son compte et selon ses instructions :"
+              }
+            </p>
+            <ul className="mt-3 list-disc space-y-1 pl-6 leading-relaxed text-zinc-600">
+              {sousTraitants.map((item) => (
+                <li key={item}>{item}</li>
+              ))}
+            </ul>
+            <p className="mt-4 leading-relaxed text-zinc-600">
+              {
+                "Les données de la base et les fichiers déposés (documents, CV) sont stockés dans l'Union européenne. L'hébergeur Vercel étant une société américaine, son intervention peut impliquer un transfert de données en dehors de l'Union européenne : JARVIS CONNECT veille à ce que des garanties appropriées soient mises en place (clauses contractuelles types de la Commission européenne ou mécanisme de certification équivalent)."
               }
             </p>
           </section>
@@ -232,7 +284,16 @@ export default function PolitiqueConfidentialitePage() {
             </ul>
             <p className="mt-4 leading-relaxed text-zinc-600">
               {
-                "Pour exercer ces droits, contactez JARVIS CONNECT à l'adresse postale de son siège social ou via le formulaire de contact. Vous disposez également du droit d'introduire une réclamation auprès de la Commission Nationale de l'Informatique et des Libertés (CNIL)."
+                "Pour exercer ces droits, contactez JARVIS CONNECT à l'adresse postale de son siège social ou par e-mail à l'adresse "
+              }
+              <a
+                href={`mailto:${CONTACT_EMAIL}`}
+                className="underline underline-offset-2 hover:text-zinc-900"
+              >
+                {CONTACT_EMAIL}
+              </a>
+              {
+                ". Vous disposez également du droit d'introduire une réclamation auprès de la Commission Nationale de l'Informatique et des Libertés (CNIL)."
               }
             </p>
           </section>

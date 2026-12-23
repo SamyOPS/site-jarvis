@@ -14,7 +14,6 @@
   --blue-tech: #1a73e8;
   --gris-texte: #4b5563;
   --gris-anthracite: #1e1e1e;
-  --font-display: "Inter Tight", system-ui, -apple-system, sans-serif;
   --font-sans: "Inter", system-ui, -apple-system, sans-serif;
   --font-mono: var(--font-geist-mono);
   --radius: 0.625rem;
@@ -161,10 +160,6 @@ html {
     scroll-behavior: auto !important;
     transition-duration: 0.01ms !important;
   }
-}
-
-.font-display {
-  font-family: var(--font-display);
 }
 
 .dark {

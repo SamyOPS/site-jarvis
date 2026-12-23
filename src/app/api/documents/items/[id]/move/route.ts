@@ -47,7 +47,7 @@ export async function POST(request: Request, context: RouteContext) {
 
     const { data: employeeDocument, error: employeeDocumentError } = await auth.adminClient
       .from("employee_documents")
-      .select("id,employee_id,uploader_role,uploaded_by,deleted_at")
+      .select("id,employee_id,document_type_id,uploader_role,uploaded_by,deleted_at")
       .eq("id", documentId)
       .maybeSingle();
 
@@ -61,7 +61,14 @@ export async function POST(request: Request, context: RouteContext) {
       }
 
       const sourceOwnerUserId = employeeDocument.employee_id;
-      const canManageSourceOwner = await canManageOwner(auth, sourceOwnerUserId);
+      // Le type est transmis : un RH restreint a certains types pour ce collaborateur ne
+      // doit pas pouvoir deplacer (et donc exposer a la purge d'un dossier) un document
+      // hors de son perimetre.
+      const canManageSourceOwner = await canManageOwner(
+        auth,
+        sourceOwnerUserId,
+        employeeDocument.document_type_id ?? undefined,
+      );
       const isRhOwnDocumentMove =
         employeeDocument.uploader_role === "rh" &&
         employeeDocument.uploaded_by === auth.actorId &&

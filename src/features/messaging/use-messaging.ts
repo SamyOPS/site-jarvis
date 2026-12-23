@@ -48,6 +48,10 @@ type UseMessagingOptions = {
 /**
  * Remplace le fil par la version serveur en gardant les messages encore en vol : un
  * rafraichissement ne doit pas faire disparaitre ce que l'on vient d'ecrire.
+ *
+ * Garde aussi les messages PLUS ANCIENS que la page relue (charges par « Charger les
+ * messages precedents ») : la page ne couvre que les derniers, et remonter l'historique
+ * ne doit pas etre defait au rafraichissement suivant.
  */
 function mergeWithPending(server: MessageItem[], current: MessageItem[]) {
   // Un message en vol deja present cote serveur (POST pas encore revenu) n'est pas double.
@@ -56,8 +60,14 @@ function mergeWithPending(server: MessageItem[], current: MessageItem[]) {
       item.pending &&
       !server.some((sent) => sent.senderId === item.senderId && sent.body === item.body),
   );
-  return pending.length ? [...server, ...pending] : server;
+  const anchor = server.length ? current.findIndex((item) => item.id === server[0].id) : -1;
+  const older = anchor > 0 ? current.slice(0, anchor).filter((item) => !item.pending) : [];
+  const merged = older.length ? [...older, ...server] : server;
+  return pending.length ? [...merged, ...pending] : merged;
 }
+
+/** Une page du fil, et s'il reste plus ancien a charger. */
+type MessagePage = { items: MessageItem[]; hasMore: boolean };
 
 export function useMessaging({
   enabled = true,
@@ -81,6 +91,9 @@ export function useMessaging({
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [messages, setMessages] = useState<MessageItem[]>([]);
   const [loadingMessages, setLoadingMessages] = useState(false);
+  /** Il reste des messages plus anciens que le haut du fil affiche. */
+  const [hasMoreMessages, setHasMoreMessages] = useState(false);
+  const [loadingOlderMessages, setLoadingOlderMessages] = useState(false);
   const [sending, setSending] = useState(false);
   /** Erreur d'une action (envoi, ouverture...). Celle de la liste vient du store. */
   const [actionError, setError] = useState<string | null>(null);
@@ -102,23 +115,39 @@ export function useMessaging({
     activeConversationIdRef.current = activeConversationId;
   }, [activeConversationId]);
 
+  /*
+    Une page du fil : la derniere, ou celle qui precede `before` (curseur sur la date ET
+    l'identifiant, voir la route : la date seule sauterait des messages simultanes).
+  */
   const loadMessages = useCallback(
-    async (conversationId: string) => {
+    async (conversationId: string, before?: Pick<MessageItem, "createdAt" | "id">): Promise<MessagePage> => {
+      const query = before
+        ? `?${new URLSearchParams({ before: before.createdAt, beforeId: before.id }).toString()}`
+        : "";
       const payload = (await callApi(
-        `/api/messages/conversations/${encodeURIComponent(conversationId)}/messages`,
-      )) as { items?: MessageItem[] } | null;
-      return payload?.items ?? [];
+        `/api/messages/conversations/${encodeURIComponent(conversationId)}/messages${query}`,
+      )) as { items?: MessageItem[]; hasMore?: boolean } | null;
+      return { items: payload?.items ?? [], hasMore: payload?.hasMore ?? false };
     },
     [callApi],
   );
+
+  // Lu par `loadOlderMessages` : le plus ancien message affiche sert de curseur.
+  const messagesRef = useRef<MessageItem[]>([]);
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
 
   /** Ouvre un fil : charge son contenu, puis le marque comme lu. */
   const openConversation = useCallback(
     async (conversationId: string) => {
       setActiveConversationId(conversationId);
       setLoadingMessages(true);
+      setHasMoreMessages(false);
       try {
-        setMessages(await loadMessages(conversationId));
+        const page = await loadMessages(conversationId);
+        setMessages(page.items);
+        setHasMoreMessages(page.hasMore);
         await callApi(`/api/messages/conversations/${encodeURIComponent(conversationId)}/read`, {
           method: "POST",
         });
@@ -132,6 +161,36 @@ export function useMessaging({
     },
     [callApi, loadMessages],
   );
+
+  // Garde contre le double clic, lue hors rendu (l'etat arriverait un rendu trop tard).
+  const loadingOlderRef = useRef(false);
+
+  /**
+   * Remonte l'historique du fil ouvert d'une page. Le fil ne charge que les 50 derniers
+   * messages ; sans cela, les plus anciens etaient inaccessibles.
+   */
+  const loadOlderMessages = useCallback(async () => {
+    const conversationId = activeConversationIdRef.current;
+    const oldest = messagesRef.current.find((item) => !item.pending);
+    if (!conversationId || !oldest || loadingOlderRef.current) return;
+    loadingOlderRef.current = true;
+    setLoadingOlderMessages(true);
+    try {
+      const page = await loadMessages(conversationId, oldest);
+      // Le fil a pu changer pendant la requete : on ne colle pas l'historique d'un autre.
+      if (activeConversationIdRef.current !== conversationId) return;
+      setMessages((current) => {
+        const known = new Set(current.map((item) => item.id));
+        return [...page.items.filter((item) => !known.has(item.id)), ...current];
+      });
+      setHasMoreMessages(page.hasMore);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Chargement des messages précédents impossible.");
+    } finally {
+      loadingOlderRef.current = false;
+      setLoadingOlderMessages(false);
+    }
+  }, [loadMessages]);
 
   /** Ouvre — ou cree — la conversation avec un contact, puis l'affiche. */
   const startConversationWith = useCallback(
@@ -317,7 +376,7 @@ export function useMessaging({
       const conversationId = activeConversationIdRef.current;
       if (!conversationId) return;
       void loadMessages(conversationId)
-        .then((items) => {
+        .then(({ items }) => {
           // Le fil a pu changer pendant la requete : on n'ecrase pas un autre fil.
           if (activeConversationIdRef.current !== conversationId) return;
           setMessages((current) => mergeWithPending(items, current));
@@ -449,6 +508,9 @@ export function useMessaging({
     activeConversationId,
     activeConversation,
     messages,
+    hasMoreMessages,
+    loadingOlderMessages,
+    loadOlderMessages,
     loadingConversations,
     loadingMessages,
     sending,
@@ -466,6 +528,7 @@ export function useMessaging({
     closeConversation: useCallback(() => {
       setActiveConversationId(null);
       setMessages([]);
+      setHasMoreMessages(false);
     }, []),
   };
 }

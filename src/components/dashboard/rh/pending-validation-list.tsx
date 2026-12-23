@@ -10,7 +10,6 @@ import { formatDocumentStatus, formatMonth } from "@/lib/dashboard-formatters";
 type RhPendingValidationListProps = {
   documents: RhDocumentRow[];
   storageScope?: string | null;
-  preferencesAuthToken?: string | null;
   reviewingDocumentId: string | null;
   onViewDocument: (document: RhDocumentRow) => void | Promise<void>;
   onOpenReviewDialog: (document: RhDocumentRow, status: "pending" | "validated" | "rejected") => void;
@@ -22,7 +21,6 @@ export function RhPendingValidationList({
   toolbar,
   documents,
   storageScope,
-  preferencesAuthToken,
   reviewingDocumentId,
   onViewDocument,
   onOpenReviewDialog,
@@ -44,7 +42,6 @@ export function RhPendingValidationList({
       }))}
       storageKey="rh-documents-pending-columns"
       storageScope={storageScope}
-      preferencesAuthToken={preferencesAuthToken}
       columnControlPlacement="inline"
       onItemDoubleClick={(document) => {
         if (

@@ -63,10 +63,30 @@ export const POST = withActor(
     if (linkedRequestId) {
       const { data: requestRow, error: requestError } = await adminClient
         .from("document_requests")
-        .select("id,employee_id")
+        .select("id,employee_id,document_type_id,period_month,status")
         .eq("id", linkedRequestId)
         .single();
-      if (requestError || !requestRow || requestRow.employee_id !== profile.id) {
+      /*
+        La demande doit correspondre au depot, pas seulement appartenir au salarie. Seul le
+        proprietaire etait verifie : n'importe quel fichier pouvait donc « satisfaire » une
+        demande d'un autre type ou d'un autre mois, ou une demande deja traitee ou annulee,
+        que le depot repassait en « uploaded ».
+
+        Statuts acceptes : ceux d'une demande encore ouverte, que l'espace salarie propose
+        au depot (en attente, refusee, expiree). « uploaded », « validated » et une demande
+        annulee sont refuses.
+      */
+      const requestPeriod = requestRow?.period_month
+        ? String(requestRow.period_month).slice(0, 10)
+        : null;
+      if (
+        requestError ||
+        !requestRow ||
+        requestRow.employee_id !== profile.id ||
+        requestRow.document_type_id !== documentTypeId ||
+        (requestPeriod !== null && requestPeriod !== periodMonth) ||
+        !["pending", "rejected", "expired"].includes(requestRow.status)
+      ) {
         throw new ApiError("Demande invalide.", 400);
       }
     }

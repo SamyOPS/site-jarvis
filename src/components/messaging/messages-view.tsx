@@ -51,6 +51,9 @@ export function MessagesView({
     activeConversationId,
     activeConversation,
     messages,
+    hasMoreMessages,
+    loadingOlderMessages,
+    loadOlderMessages,
     loadingConversations,
     loadingMessages,
     sending,
@@ -282,6 +285,9 @@ export function MessagesView({
                 isGroup={!!activeGroup}
                 nameOf={nameOf}
                 memberCount={activeGroup ? activeGroup.members.length + 1 : 2}
+                hasMore={hasMoreMessages}
+                loadingOlder={loadingOlderMessages}
+                onLoadOlder={() => void loadOlderMessages()}
               />
             </>
           ) : (

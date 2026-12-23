@@ -4,7 +4,7 @@ import { LogIn, Mail } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import FooterShader from "@/components/vitrine/footer-shader";
 import { usePageTransition } from "@/components/vitrine/page-transition";
 import { lockScroll, unlockScroll } from "@/features/vitrine/scroll-lock";
@@ -26,6 +26,7 @@ export default function Menu() {
   // Vrai tant que le panneau occupe l'écran (ouvert OU en cours de fermeture)
   const [covering, setCovering] = useState(false);
   const close = () => setOpen(false);
+  const burgerRef = useRef<HTMLButtonElement>(null);
   const pathname = usePathname();
   const { navigate, leave } = usePageTransition();
 
@@ -55,6 +56,18 @@ export default function Menu() {
     if (!open) return;
     lockScroll();
     return () => unlockScroll();
+  }, [open]);
+
+  // Échap referme le panneau et rend le focus au burger, d'où il a été ouvert.
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setOpen(false);
+      burgerRef.current?.focus();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
   }, [open]);
 
   // Fin de l'animation de glissement : quand le panneau a fini de se refermer,
@@ -260,6 +273,7 @@ export default function Menu() {
 
         {/* Burger (se transforme en croix à l'ouverture) */}
         <button
+          ref={burgerRef}
           type="button"
           onClick={toggle}
           aria-label={open ? "Fermer le menu" : "Ouvrir le menu"}
@@ -284,9 +298,16 @@ export default function Menu() {
         </button>
       </div>
 
-      {/* Panneau plein écran qui glisse depuis la droite */}
+      {/*
+        Panneau plein écran qui glisse depuis la droite.
+
+        `inert` quand il est fermé : `aria-hidden` le retirait des lecteurs d'écran, mais
+        ses liens restaient atteignables à la tabulation — le focus partait hors champ,
+        sur un panneau invisible.
+      */}
       <aside
         aria-hidden={!open}
+        inert={!open}
         onTransitionEnd={onPanelTransitionEnd}
         className={`fixed inset-0 z-40 h-dvh w-full transition-transform duration-350 ease-out ${panel.bg} ${
           open ? "translate-x-0" : "translate-x-full"
@@ -299,11 +320,13 @@ export default function Menu() {
           section qui precede le footer. Ici le panneau occupe tout l'ecran — ce
           debordement ne serait calcule que hors champ.
 
-          Rien a eteindre a la fermeture : le panneau sort de l'ecran par `translate-x-full`,
-          l'observateur de visibilite du shader constate qu'il n'est plus visible et arrete
-          sa boucle de lui-meme.
+          Monte seulement tant que le panneau couvre l'ecran (ouvert, ou en train de se
+          refermer) : ferme, il n'y a rien a montrer, et chaque page payait sinon un
+          contexte WebGL et la compilation du shader pour un panneau hors champ.
         */}
-        <FooterShader variant={panelLight ? "light" : "dark"} overlapVh={0} />
+        {covering && (
+          <FooterShader variant={panelLight ? "light" : "dark"} overlapVh={0} />
+        )}
 
         {/* `relative` : le contenu doit passer AU-DESSUS du canvas, qui est absolu. */}
         <div className="relative flex h-full flex-col px-8 py-8 sm:px-12 sm:py-10">

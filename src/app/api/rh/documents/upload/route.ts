@@ -201,7 +201,7 @@ export const DELETE = withActor(
 
     const { data: documentRow, error: documentError } = await adminClient
       .from("employee_documents")
-      .select("id,employee_id,document_type_id,period_month,storage_bucket,storage_path,uploader_role,uploaded_by,status,deleted_at")
+      .select("id,employee_id,document_type_id,period_month,storage_bucket,storage_path,uploader_role,uploaded_by,status,deleted_at,invoice_number")
       .eq("id", documentId)
       .single();
 
@@ -263,6 +263,15 @@ export const DELETE = withActor(
         }
       }
       return NextResponse.json({ success: true, deleted: true, permanent: false });
+    }
+    // Numerotation des factures continue (obligation legale) : une facture numerotee ne se
+    // supprime jamais definitivement. Aujourd'hui seul le collaborateur en genere, mais ce
+    // garde ne doit pas dependre de `uploader_role`.
+    if (documentRow.invoice_number) {
+      throw new ApiError(
+        "Une facture numerotee ne peut pas etre supprimee definitivement : la numerotation des factures doit rester continue.",
+        409,
+      );
     }
     if (!documentRow.deleted_at) {
       throw new ApiError("Le document doit etre dans la corbeille avant suppression definitive.", 400);

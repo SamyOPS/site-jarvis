@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { ApiError } from "@/lib/api-error";
 import {
   getAccessTokenFromRequest,
   getAuthorizedActor,
@@ -9,20 +10,9 @@ import {
   type AuthorizedProfile,
 } from "@/lib/server-supabase";
 
-/**
- * Erreur metier portant son code HTTP. Levee depuis un handler, elle ressort telle quelle
- * dans la reponse — le front lit ce message, il ne doit pas etre remplace par « Erreur
- * serveur. ».
- */
-export class ApiError extends Error {
-  readonly status: number;
-
-  constructor(message: string, status = 400) {
-    super(message);
-    this.name = "ApiError";
-    this.status = status;
-  }
-}
+// Definie dans son propre module (voir api-error.ts) ; reexportee ici pour que les
+// nombreux `import { ApiError } from "@/lib/api-handler"` restent valides.
+export { ApiError };
 
 export type ActorContext = {
   adminClient: SupabaseClient;
@@ -84,10 +74,14 @@ export function withActor<TRouteContext = unknown>(
       if (error instanceof ApiError) {
         return NextResponse.json({ error: error.message }, { status: error.status });
       }
-      return NextResponse.json(
-        { error: error instanceof Error ? error.message : "Erreur serveur." },
-        { status: 500 },
-      );
+      /*
+        Tout le reste est imprevu : erreur SQL, configuration absente, bug. Son message
+        decrit l'interieur du serveur (tables, contraintes, variables) et n'a rien a faire
+        a l'ecran. Il part dans les journaux, l'utilisateur recoit un message generique.
+        Un message destine a l'utilisateur doit donc etre leve en `ApiError`.
+      */
+      console.error("[api] erreur inattendue", request.method, request.url, error);
+      return NextResponse.json({ error: "Erreur serveur." }, { status: 500 });
     }
   };
 }

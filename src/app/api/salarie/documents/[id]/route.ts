@@ -263,7 +263,7 @@ export const DELETE = withActor<RouteContext>(
     const { data: document, error: documentError } = await adminClient
       .from("employee_documents")
       .select(
-        "id,employee_id,document_type_id,period_month,status,deleted_at,storage_bucket,storage_path",
+        "id,employee_id,document_type_id,period_month,status,deleted_at,storage_bucket,storage_path,invoice_number",
       )
       .eq("id", documentId)
       .maybeSingle();
@@ -279,6 +279,15 @@ export const DELETE = withActor<RouteContext>(
     }
     if (document.status === "validated") {
       throw new ApiError("Ce document est valide par le RH et ne peut plus etre supprime.", 400);
+    }
+    // La loi impose une numerotation de factures continue, sans trou : une facture emise ne
+    // disparait pas, meme annulee. La corbeille (/trash) reste permise, elle conserve la
+    // ligne et son numero ; seule la suppression definitive est refusee.
+    if (document.invoice_number) {
+      throw new ApiError(
+        "Une facture numerotee ne peut pas etre supprimee definitivement : la numerotation des factures doit rester continue.",
+        409,
+      );
     }
     if (!document.deleted_at) {
       throw new ApiError("Le document doit etre dans la corbeille avant suppression definitive.", 400);

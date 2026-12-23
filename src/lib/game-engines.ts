@@ -47,7 +47,10 @@ import {
  *
  * Les jeux à information cachée (bataille navale, Qui est-ce ?, Mastermind) lisent et
  * écrivent leurs secrets par le contexte, qui les range dans `game_secrets` : jamais dans
- * `games.state`, lisible par les deux joueurs.
+ * `games.state`, lisible par les deux joueurs. Le contexte les garde en tampon jusqu'à
+ * ce que le coup soit écrit (voir `SecretBuffer`, src/lib/messaging-games.ts) : un moteur
+ * peut donc écrire un secret à tout moment du calcul, il ne sera gardé que si le coup
+ * l'est.
  */
 
 export type EngineContext = {
@@ -123,8 +126,9 @@ const battleship: GameEngine = {
       if (current.phase !== "placement") throw new ApiError("Le placement est terminé.", 409);
       if (current.ready[seat]) throw new ApiError("Votre flotte est déjà validée.", 409);
       if (!isValidFleet(payload.ships)) throw new ApiError("Placement de la flotte invalide.", 400);
-      // Le secret est écrit AVANT l'état public : un joueur ne peut pas être marqué prêt
-      // sans flotte enregistrée.
+      // La flotte part avec l'état public qui marque le joueur prêt : la route écrit l'un
+      // puis l'autre, et rétablit la partie si la flotte n'a pas pu être enregistrée
+      // (`updateGameWithSecrets`). Un joueur ne reste donc pas « prêt » sans flotte.
       await saveSecret(seat, { ships: payload.ships } satisfies BattleshipSecret);
       return { state: markReady(current, seat) };
     }

@@ -47,7 +47,6 @@ type FilterOption = {
 
 type RhDocumentsSectionProps = {
   storageScope?: string | null;
-  preferencesAuthToken?: string | null;
   currentSubSection: string;
   documentTypeFilter: string;
   documentPeriodFilter: string;
@@ -119,7 +118,6 @@ type RhDocumentsSectionProps = {
 
 export function RhDocumentsSection({
   storageScope,
-  preferencesAuthToken,
   currentSubSection,
   documentTypeFilter,
   documentPeriodFilter,
@@ -466,7 +464,6 @@ export function RhDocumentsSection({
             toolbar={filtersBar}
             documents={filteredPendingDocuments}
             storageScope={storageScope}
-            preferencesAuthToken={preferencesAuthToken}
             reviewingDocumentId={reviewingDocumentId}
             onViewDocument={onViewDocument}
             onOpenReviewDialog={openReviewDialog}
@@ -476,7 +473,6 @@ export function RhDocumentsSection({
             toolbar={filtersBar}
             onOpenReviewDialog={openReviewDialog}
             storageScope={storageScope}
-            preferencesAuthToken={preferencesAuthToken}
             showRhFolderTrash={showRhFolderTrash}
             rhTrashListItems={rhTrashListItems}
             rhTrashedDocumentItems={rhTrashedDocumentItems}

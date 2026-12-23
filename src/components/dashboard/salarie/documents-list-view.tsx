@@ -19,7 +19,6 @@ type FilterOption = {
 
 type SalarieDocumentsListViewProps = {
   storageScope?: string | null;
-  preferencesAuthToken?: string | null;
   showFolderTrash: boolean;
   documentTypeFilter: string;
   documentPeriodFilter: string;
@@ -69,7 +68,6 @@ type SalarieDocumentsListViewProps = {
  */
 export function SalarieDocumentsListView({
   storageScope,
-  preferencesAuthToken,
   showFolderTrash,
   documentTypeFilter,
   documentPeriodFilter,
@@ -107,7 +105,6 @@ export function SalarieDocumentsListView({
   return (
     <DocumentsExplorerList<DocumentRow>
       storageScope={storageScope}
-      preferencesAuthToken={preferencesAuthToken}
       header={
         <DocumentFiltersBar
           fields={

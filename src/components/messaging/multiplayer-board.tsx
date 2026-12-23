@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Loader2, Play } from "lucide-react";
+import { Check, Loader2, LogIn, Play } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { gameCatalogEntry, playerRange } from "@/domain/games";
@@ -10,14 +10,21 @@ import { UnoBoard } from "@/components/messaging/uno-board";
 import { LudoBoard } from "@/components/messaging/ludo-board";
 import { QuizBoard } from "@/components/messaging/quiz-board";
 
-/** Salle d'attente : qui est assis, et le bouton de lancement pour le créateur. */
+/**
+ * Salle d'attente : qui est assis, le bouton de lancement pour le créateur, et celui pour
+ * prendre place si l'on regarde seulement (ouvrir l'invitation n'assoit personne).
+ */
 function Lobby({
   game,
   nameOf,
   isCreator,
   pending,
   onStart,
-}: Pick<MultiplayerBoardProps, "game" | "nameOf" | "isCreator" | "pending"> & { onStart: () => void }) {
+  onJoin,
+}: Pick<MultiplayerBoardProps, "game" | "nameOf" | "isCreator" | "pending"> & {
+  onStart: () => void;
+  onJoin?: () => void;
+}) {
   const entry = gameCatalogEntry(game.gameType)!;
   const { min, max } = playerRange(entry);
   const seats = game.players.length;
@@ -45,16 +52,30 @@ function Lobby({
           {seats === max ? "Lancer la partie" : `Lancer à ${seats}`}
         </Button>
       ) : (
-        <p className="text-app-xs text-app-text-muted">
-          La partie démarre quand la table est pleine, ou quand son créateur la lance.
-        </p>
+        <>
+          {onJoin && (
+            <Button type="button" size="sm" onClick={onJoin} disabled={pending}>
+              {pending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <LogIn className="mr-2 h-4 w-4" />}
+              Rejoindre la table
+            </Button>
+          )}
+          <p className="text-app-xs text-app-text-muted">
+            La partie démarre quand la table est pleine, ou quand son créateur la lance.
+          </p>
+        </>
       )}
     </div>
   );
 }
 
 /** Aiguillage vers le plateau du jeu à plusieurs, ou la salle d'attente. */
-export function MultiplayerBoard(props: MultiplayerBoardProps & { onStart: () => void }) {
+export function MultiplayerBoard(
+  props: MultiplayerBoardProps & {
+    onStart: () => void;
+    /** Prendre place à la table ; absent si l'on y est déjà, ou s'il n'y a plus de place. */
+    onJoin?: () => void;
+  },
+) {
   const { game } = props;
   if (game.status === "pending") return <Lobby {...props} />;
 

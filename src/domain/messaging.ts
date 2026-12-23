@@ -16,6 +16,19 @@ export function isMessagingRole(value: string | null | undefined): value is Mess
   return MESSAGING_ROLES.includes((value ?? "") as MessagingRole);
 }
 
+/**
+ * Ce compte peut-il ouvrir la messagerie aujourd'hui ? Meme regle que l'autorisation des
+ * routes (`getAuthorizedActor`, appele par `withActor` avec `MESSAGING_ROLES`) : un role
+ * de la messagerie, et un compte verifie — sauf pour un admin. Sert aux traitements sans
+ * session (rappels par e-mail), qui n'ont pas ce controle a l'entree.
+ */
+export function canUseMessaging(
+  profile: { role?: string | null; professional_status?: string | null } | null | undefined,
+) {
+  if (!profile || !isMessagingRole(profile.role)) return false;
+  return profile.role === "admin" || profile.professional_status === "verified";
+}
+
 /** Libelle affiche a cote d'un interlocuteur. */
 export const MESSAGING_ROLE_LABELS: Record<MessagingRole, string> = {
   rh: "RH",

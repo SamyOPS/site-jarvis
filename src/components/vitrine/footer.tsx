@@ -38,6 +38,12 @@ const ADDRESS_2 = "60160 Montataire, France";
  */
 type FooterVariant = "dark" | "light";
 
+/*
+  Adresse et intitules de colonnes a 70 % d'encre : en `text-sm` / `text-xs`, les 40 a
+  50 % d'avant restaient sous le contraste minimal de 4,5:1 (WCAG AA). L'accroche serif,
+  en grand corps, se contente de 3:1 et garde sa teinte.
+*/
+
 const PALETTES: Record<
   FooterVariant,
   {
@@ -56,8 +62,8 @@ const PALETTES: Record<
     quote: "text-white/55",
     email: "text-white",
     rule: "bg-white",
-    address: "text-white/45",
-    label: "text-white/40",
+    address: "text-white/70",
+    label: "text-white/70",
     link: "text-white/70 hover:text-white",
     wordmark: "text-white",
   },
@@ -66,8 +72,8 @@ const PALETTES: Record<
     quote: "text-[#1c1a17]/55",
     email: "text-[#1c1a17]",
     rule: "bg-[#1c1a17]",
-    address: "text-[#1c1a17]/50",
-    label: "text-[#1c1a17]/45",
+    address: "text-[#1c1a17]/70",
+    label: "text-[#1c1a17]/70",
     link: "text-[#1c1a17]/70 hover:text-[#1c1a17]",
     wordmark: "text-[#1c1a17]",
   },

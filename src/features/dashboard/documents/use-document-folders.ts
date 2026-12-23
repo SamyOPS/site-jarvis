@@ -15,7 +15,10 @@ type FolderApiRow = {
 };
 
 type UseDocumentFoldersOptions<TDoc extends { id: string }> = {
-  /** Proprietaire des dossiers. Tant qu'il est absent, aucune operation ne part. */
+  /**
+   * Proprietaire des dossiers. Tant qu'il est absent, aucune operation ne part : les
+   * espaces ne le renseignent qu'une fois le role verifie, ce qui tient lieu de garde.
+   */
   ownerUserId: string | null | undefined;
   callApi: (path: string, init?: RequestInit) => Promise<unknown>;
   onMessage: (message: string) => void;
@@ -23,11 +26,6 @@ type UseDocumentFoldersOptions<TDoc extends { id: string }> = {
   onDocumentMoved: (document: TDoc, folderId: string | null) => void;
   /** La corbeille est ouverte : on quitte alors le dossier courant. */
   showTrash: boolean;
-  /**
-   * Condition supplementaire avant le chargement initial. L'espace RH attendait d'avoir
-   * une session avant de charger ; le laisser parametrable evite de gommer cet ecart.
-   */
-  ready?: boolean;
   /**
    * `true` : le nouveau dossier est cree dans le dossier courant (comportement RH).
    * `false` : toujours a la racine (comportement salarie).
@@ -53,7 +51,6 @@ export function useDocumentFolders<TDoc extends { id: string }>({
   onMessage,
   onDocumentMoved,
   showTrash,
-  ready = true,
   createInCurrentFolder = false,
   onAfterDelete,
 }: UseDocumentFoldersOptions<TDoc>) {
@@ -216,13 +213,13 @@ export function useDocumentFolders<TDoc extends { id: string }>({
 
   // Chargement initial, et rechargement quand le proprietaire change.
   useEffect(() => {
-    if (!ownerUserId || !ready) return;
+    if (!ownerUserId) return;
     void reloadFolders(ownerUserId).catch((loadError) => {
       onMessageRef.current(
         loadError instanceof Error ? loadError.message : "Chargement des dossiers impossible.",
       );
     });
-  }, [ownerUserId, ready, reloadFolders]);
+  }, [ownerUserId, reloadFolders]);
 
   /** Chemin de la racine jusqu'au dossier courant, pour le fil d'Ariane. */
   const folderPath = useMemo(() => {

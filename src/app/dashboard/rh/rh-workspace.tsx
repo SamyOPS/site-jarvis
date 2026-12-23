@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import type { Session, User } from "@supabase/supabase-js";
+import type { User } from "@supabase/supabase-js";
 import { ConsoleLoadingSkeleton } from "@/components/console/feedback/loading-skeleton";
 import { RhOffersSection } from "@/components/dashboard/rh-offers-section";
 import { RhDocumentsSection } from "@/components/dashboard/rh-documents-section";
@@ -18,6 +18,7 @@ import { ConsoleCollaborateursTable } from "@/components/console/collaborateurs/
 import { ConsoleColleagueDetail } from "@/components/console/collaborateurs/colleague-detail";
 import { ConsoleCollaborateurDetail } from "@/components/console/collaborateurs/collaborateur-detail";
 import { ConsoleShell } from "@/components/console/shell/console-shell";
+import { ConsoleShellPlaceholder } from "@/components/console/shell/console-shell-placeholder";
 import { StatusNotice } from "@/components/dashboard/status-notice";
 import { Button } from "@/components/ui/button";
 import { useDocumentFolders } from "@/features/dashboard/documents/use-document-folders";
@@ -86,6 +87,15 @@ type RhDashboardCache = {
 const RH_DASHBOARD_CACHE_TTL_MS = 2 * 60 * 1000;
 let rhDashboardCache: RhDashboardCache | null = null;
 
+/*
+  Dernier profil dont le role RH a ete verifie dans cet onglet. Chaque page du menu remonte
+  l'espace : sans ce souvenir, le shell attendait a CHAQUE clic l'aller-retour de
+  verification du profil et la page affichait un cadre vide. Il n'est repris que pour le
+  meme utilisateur que la session locale, et la verification repart quand meme en
+  arriere-plan : un role retire entre-temps renvoie vers /auth comme avant.
+*/
+let rhVerifiedProfile: ProfileRow | null = null;
+
 /**
  * Positions du filtre de la page Collaborateurs.
  *
@@ -102,9 +112,13 @@ export default function RhWorkspace({
 }: RhWorkspaceRouteProps) {
   const router = useRouter();
 
-  const [session, setSession] = useState<Session | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<ProfileRow | null>(null);
+  /*
+    Pose uniquement APRES la verification du role RH : tant qu'il est nul, aucun appel
+    d'API ne part. Sert de garde aux effets de chargement plus bas.
+  */
+  const profileId = profile?.id ?? null;
   const [employees, setEmployees] = useState<ProfileRow[]>([]);
   /**
    * Collegues RH.
@@ -165,7 +179,6 @@ export default function RhWorkspace({
         current.map((row) => (row.id === document.id ? { ...row, folderId } : row)),
       ),
     showTrash: currentSubSection === "docs_corbeille",
-    ready: Boolean(session?.access_token),
     // Le RH range le nouveau dossier dans le dossier courant ; le salarie cree a la racine.
     createInCurrentFolder: true,
     // Sans ce rafraichissement, les compteurs du tableau de bord restent figes apres
@@ -275,10 +288,17 @@ export default function RhWorkspace({
 
   const loadDashboardData = useCallback(async (
     rhId: string,
-    accessToken: string,
     rhIdentity?: { id: string; fullName: string | null; email: string },
   ) => {
     if (!supabase) return;
+
+    // Jeton redemande a chaque chargement : celui du montage expire au bout d'une heure,
+    // et chaque rafraichissement repartait alors en 401 sur une page restee ouverte.
+    const accessToken = await getFreshAccessToken();
+    if (!accessToken) {
+      setError("Session RH manquante.");
+      return;
+    }
 
     const visibilityResponse = await fetch("/api/rh/collaborators/visibility", {
       method: "GET",
@@ -527,9 +547,12 @@ export default function RhWorkspace({
   useEffect(() => {
     const client = supabase;
     if (!client) return;
+    // Une verification arrivee apres demontage ne doit plus rien poser.
+    let cancelled = false;
     const load = async () => {
       setError(null);
       const { session: currentSession, error: sessionError } = await safeGetClientSession(client);
+      if (cancelled) return;
       if (sessionError) {
         setError(sessionError.message);
         return;
@@ -538,13 +561,26 @@ export default function RhWorkspace({
         router.push("/auth");
         return;
       }
-      setSession(currentSession);
       setUser(currentSession.user);
+      const rememberedProfile =
+        rhVerifiedProfile?.id === currentSession.user.id ? rhVerifiedProfile : null;
+      if (rememberedProfile) {
+        setProfile(rememberedProfile);
+        if (
+          rhDashboardCache?.profileId === rememberedProfile.id &&
+          Date.now() - rhDashboardCache.timestamp < RH_DASHBOARD_CACHE_TTL_MS
+        ) {
+          applyDashboardCache(rhDashboardCache);
+        }
+      }
       const { data: profileData, error: profileError } = await client.from("profiles").select("id,email,full_name,phone,role,professional_status,employment_status,company_name,esn_partenaire,avatar_url").eq("id", currentSession.user.id).single();
+      if (cancelled) return;
       if (profileError || !profileData || profileData.role !== "rh" || profileData.professional_status !== "verified") {
+        rhVerifiedProfile = null;
         router.push("/auth");
         return;
       }
+      rhVerifiedProfile = profileData;
       setProfile(profileData);
       const now = Date.now();
       const canUseCache =
@@ -552,7 +588,7 @@ export default function RhWorkspace({
         now - (rhDashboardCache?.timestamp ?? 0) < RH_DASHBOARD_CACHE_TTL_MS;
       if (canUseCache && rhDashboardCache) {
         applyDashboardCache(rhDashboardCache);
-        void loadDashboardData(profileData.id, currentSession.access_token, {
+        void loadDashboardData(profileData.id, {
           id: profileData.id,
           fullName: profileData.full_name,
           email: profileData.email,
@@ -561,16 +597,19 @@ export default function RhWorkspace({
       }
       setLoading(true);
       try {
-        await loadDashboardData(profileData.id, currentSession.access_token, {
+        await loadDashboardData(profileData.id, {
           id: profileData.id,
           fullName: profileData.full_name,
           email: profileData.email,
         });
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     };
     void load();
+    return () => {
+      cancelled = true;
+    };
   }, [applyDashboardCache, loadDashboardData, router]);
 
   const displayName = useMemo(
@@ -691,13 +730,13 @@ export default function RhWorkspace({
     });
   }, [activityByEmployeeId]);
   const refreshDashboardData = useCallback(async () => {
-    if (!profile?.id || !profile.email || !session?.access_token) return;
-    await loadDashboardData(profile.id, session.access_token, {
+    if (!profile?.id || !profile.email) return;
+    await loadDashboardData(profile.id, {
       id: profile.id,
       fullName: profile.full_name,
       email: profile.email,
     });
-  }, [loadDashboardData, profile?.email, profile?.full_name, profile?.id, session?.access_token]);
+  }, [loadDashboardData, profile?.email, profile?.full_name, profile?.id]);
   const loadBillingProfiles = useCallback(async () => {
     const payload = (await callRhDocumentsApi("/api/rh/billing-profiles")) as {
       items?: {
@@ -728,11 +767,11 @@ export default function RhWorkspace({
   useEffect(() => {
     const shouldLoadBillingProfiles =
       currentSection === "documents" || currentSubSection === "collab_detail";
-    if (!shouldLoadBillingProfiles || !session?.access_token) return;
+    if (!shouldLoadBillingProfiles || !profileId) return;
     void loadBillingProfiles().catch((error) => {
       setSaveMessage(error instanceof Error ? error.message : "Chargement des profils de facturation impossible.");
     });
-  }, [currentSection, currentSubSection, loadBillingProfiles, session?.access_token]);
+  }, [currentSection, currentSubSection, loadBillingProfiles, profileId]);
   const activeDraft = useMemo(() => {
     if (!selectedEmployee) return null;
     return employeeDrafts[selectedEmployee.id] ?? { full_name: selectedEmployee.full_name ?? "", phone: selectedEmployee.phone ?? "", company_name: selectedEmployee.company_name ?? "", esn_partenaire: selectedEmployee.esn_partenaire ?? "", employment_status: selectedEmployee.employment_status ?? "active" };
@@ -1044,6 +1083,7 @@ export default function RhWorkspace({
   >({});
 
   useEffect(() => {
+    if (!profileId) return;
     let cancelled = false;
     void (async () => {
       try {
@@ -1069,7 +1109,7 @@ export default function RhWorkspace({
     return () => {
       cancelled = true;
     };
-  }, [callRhDocumentsApi]);
+  }, [callRhDocumentsApi, profileId]);
 
   /**
    * Missions du collaborateur ouvert dans la fiche.
@@ -1104,8 +1144,9 @@ export default function RhWorkspace({
       setSelectedEmployeeMissions([]);
       return;
     }
+    if (!profileId) return;
     void loadSelectedEmployeeMissions(selectedEmployeeId);
-  }, [loadSelectedEmployeeMissions, selectedEmployeeId]);
+  }, [loadSelectedEmployeeMissions, profileId, selectedEmployeeId]);
 
   const handleMissionSave = useCallback(
     async (form: MissionFormState) => {
@@ -1150,6 +1191,16 @@ export default function RhWorkspace({
   const handleMissionDelete = useCallback(
     async (missionId: string) => {
       if (!selectedEmployeeId) return;
+      // Meme garde-fou que cote salarie : un clic sur une icone ne doit pas suffire a
+      // retirer une entreprise de la liste active.
+      const mission = selectedEmployeeMissions.find((item) => item.id === missionId);
+      if (
+        !window.confirm(
+          `Retirer l'entreprise "${mission?.company_name ?? ""}" ? Les CRA deja saisis la conservent.`,
+        )
+      ) {
+        return;
+      }
       setMissionsSaving(true);
       setMissionsMessage(null);
       try {
@@ -1166,7 +1217,7 @@ export default function RhWorkspace({
         setMissionsSaving(false);
       }
     },
-    [callRhDocumentsApi, loadSelectedEmployeeMissions, selectedEmployeeId],
+    [callRhDocumentsApi, loadSelectedEmployeeMissions, selectedEmployeeId, selectedEmployeeMissions],
   );
 
   /**
@@ -1375,6 +1426,7 @@ export default function RhWorkspace({
       setCraMissionRows([]);
       return;
     }
+    if (!profileId) return;
     let cancelled = false;
     setCraMissionsLoading(true);
     void (async () => {
@@ -1398,7 +1450,7 @@ export default function RhWorkspace({
     return () => {
       cancelled = true;
     };
-  }, [callRhDocumentsApi, generateEmployeeId]);
+  }, [callRhDocumentsApi, generateEmployeeId, profileId]);
 
   /**
    * Modification d'un champ du profil de facturation.
@@ -1877,6 +1929,31 @@ export default function RhWorkspace({
     await refreshDashboardData();
   }, [refreshDashboardData, reviewDrafts]);
 
+  /*
+    Tant que le role RH n'est pas confirme, le shell n'est PAS rendu : il annonce la presence
+    en ligne et charge l'identite des son montage, ce qu'un compte d'un autre role arrive ici
+    par erreur ne doit pas declencher. Un cadre vide tient la place, pour que la page ne
+    saute pas quand le shell arrive.
+  */
+  if (!profile) {
+    return (
+      <ConsoleShellPlaceholder>
+        {!supabase || error ? (
+          <StatusNotice
+            tone="error"
+            title="Erreur"
+            message={error ?? "Configuration Supabase manquante."}
+          />
+        ) : (
+          <ConsoleLoadingSkeleton
+            label="Chargement des données..."
+            showStats={currentSection === "overview"}
+          />
+        )}
+      </ConsoleShellPlaceholder>
+    );
+  }
+
   return (
     <ConsoleShell
       role="rh"
@@ -1965,7 +2042,6 @@ export default function RhWorkspace({
                   items: selectedEmployeeDocumentListItems,
                   totalCount: selectedEmployeeDocuments.length,
                   storageScope: user?.id ?? profile?.id ?? null,
-                  authToken: session?.access_token ?? null,
                   filterValues: {
                     type: collabDocumentFilters.type,
                     period: collabDocumentFilters.period,
@@ -2006,7 +2082,6 @@ export default function RhWorkspace({
             <div className="space-y-3">
               <RhDocumentsSection
               storageScope={user?.id ?? profile?.id ?? null}
-              preferencesAuthToken={session?.access_token ?? null}
               currentSubSection={currentSubSection}
               documentTypeFilter={documentFilters.type}
               documentPeriodFilter={documentFilters.period}
@@ -2100,8 +2175,8 @@ export default function RhWorkspace({
           <div className="space-y-4">
             <div className="grid gap-4 md:grid-cols-2">
               <div className="space-y-1">
-                <label className="text-sm font-medium">Collaborateur</label>
-                <select value={requestForm.employeeId} onChange={(event) => requestForm.setEmployeeId(event.target.value)} className="h-10 w-full rounded-md border border-slate-300 px-3 text-sm">
+                <label htmlFor="rh-request-employee" className="text-sm font-medium">Collaborateur</label>
+                <select id="rh-request-employee" value={requestForm.employeeId} onChange={(event) => requestForm.setEmployeeId(event.target.value)} className="h-10 w-full rounded-md border border-slate-300 px-3 text-sm">
                   <option value="">Choisir un collaborateur</option>
                   {employees.map((employee) => (
                     <option key={employee.id} value={employee.id}>{employee.full_name ?? employee.email}</option>
@@ -2109,8 +2184,8 @@ export default function RhWorkspace({
                 </select>
               </div>
               <div className="space-y-1">
-                <label className="text-sm font-medium">Type de document</label>
-                <select value={requestForm.documentTypeId} onChange={(event) => requestForm.setDocumentTypeId(event.target.value)} className="h-10 w-full rounded-md border border-slate-300 px-3 text-sm">
+                <label htmlFor="rh-request-type" className="text-sm font-medium">Type de document</label>
+                <select id="rh-request-type" value={requestForm.documentTypeId} onChange={(event) => requestForm.setDocumentTypeId(event.target.value)} className="h-10 w-full rounded-md border border-slate-300 px-3 text-sm">
                   <option value="">Choisir un type</option>
                   {requestForm.requestableTypes.map((documentType) => (
                     <option key={documentType.id} value={documentType.id}>{documentType.label}</option>
@@ -2121,20 +2196,20 @@ export default function RhWorkspace({
 
             <div className="grid gap-4 md:grid-cols-2">
               <div className="space-y-1">
-                <label className="text-sm font-medium">Echeance</label>
-                <input type="date" value={requestForm.dueAt} onChange={(event) => requestForm.setDueAt(event.target.value)} className="h-10 w-full rounded-md border border-slate-300 px-3 text-sm" />
+                <label htmlFor="rh-request-due" className="text-sm font-medium">Echeance</label>
+                <input id="rh-request-due" type="date" value={requestForm.dueAt} onChange={(event) => requestForm.setDueAt(event.target.value)} className="h-10 w-full rounded-md border border-slate-300 px-3 text-sm" />
               </div>
               <div className="space-y-1">
-                <label className="text-sm font-medium">
+                <label htmlFor="rh-request-period" className="text-sm font-medium">
                   Periode {requestForm.selectedType?.requiresPeriod ? "(obligatoire)" : "(optionnelle)"}
                 </label>
-                <input type="month" value={requestForm.periodMonth} onChange={(event) => requestForm.setPeriodMonth(event.target.value)} className="h-10 w-full rounded-md border border-slate-300 px-3 text-sm" />
+                <input id="rh-request-period" type="month" value={requestForm.periodMonth} onChange={(event) => requestForm.setPeriodMonth(event.target.value)} className="h-10 w-full rounded-md border border-slate-300 px-3 text-sm" />
               </div>
             </div>
 
             <div className="space-y-1">
-              <label className="text-sm font-medium">Note</label>
-              <textarea value={requestForm.note} onChange={(event) => requestForm.setNote(event.target.value)} rows={4} className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm" placeholder="Message ou precision pour le collaborateur" />
+              <label htmlFor="rh-request-note" className="text-sm font-medium">Note</label>
+              <textarea id="rh-request-note" value={requestForm.note} onChange={(event) => requestForm.setNote(event.target.value)} rows={4} className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm" placeholder="Message ou precision pour le collaborateur" />
             </div>
           </div>
 

@@ -1,3 +1,5 @@
+import type { Metadata } from "next";
+
 import Expertises from "@/components/vitrine/expertises";
 import Faq from "@/components/vitrine/faq";
 import Footer from "@/components/vitrine/footer";
@@ -15,6 +17,11 @@ import ScrollToTarget from "@/components/vitrine/scroll-to-target";
   par minute. Un article publie y apparait sans redeploiement.
 */
 export const revalidate = 60;
+
+// Titre et description : ceux du layout (vitrine). Seule la canonique est propre a l'accueil.
+export const metadata: Metadata = {
+  alternates: { canonical: "/" },
+};
 
 /**
  * Accueil : TOUTE la vitrine, en sections qui defilent normalement.

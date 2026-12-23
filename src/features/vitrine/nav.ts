@@ -37,7 +37,8 @@ export const infoLinks = [
     label: "Politique de confidentialité",
     href: "/politique-de-confidentialite",
   },
-  { label: "S'inscrire à la newsletter", href: "#newsletter" },
+  // Plus de lien « S'inscrire a la newsletter » : il visait une ancre #newsletter qui
+  // n'existe sur aucune page, et le site n'a pas de newsletter.
 ];
 
 // Colonne « Membre de Jarvis » du PIED DE PAGE seulement : le panneau du menu ne

@@ -1,6 +1,8 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { cache } from "react";
 
+import { SITE_URL } from "@/features/vitrine/seo";
+
 /**
  * Lecture des articles d'actualite pour la vitrine publique.
  *
@@ -10,7 +12,7 @@ import { cache } from "react";
  * qui garantit qu'un brouillon ne sort jamais.
  */
 
-export const NEWS_SITE_URL = "https://www.jarvis-connect.fr";
+export const NEWS_SITE_URL = SITE_URL;
 export const NEWS_PATH = "/actualites";
 
 export type NewsArticleSummary = {

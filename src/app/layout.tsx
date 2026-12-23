@@ -1,19 +1,18 @@
 import type { Metadata } from "next";
-import { Chakra_Petch, Inter, Inter_Tight, Geist_Mono } from "next/font/google";
+import { Inter, Geist_Mono } from "next/font/google";
 import "./globals.css";
+import { DEFAULT_SHARE_IMAGE, SITE_NAME, SITE_URL } from "@/features/vitrine/seo";
 import { CONSOLE_BOOTSTRAP_SCRIPT } from "@/lib/console-theme";
 import { PAGE_REVEAL_BOOTSTRAP_SCRIPT } from "@/lib/page-reveal";
 
+/*
+  Chakra Petch et Inter Tight ont ete retires le 23/12/2026 : aucune classe, aucune
+  variable CSS ne les employait plus, et chacune ajoutait des fichiers precharges sur
+  toutes les pages.
+*/
 const inter = Inter({
   variable: "--font-inter",
   subsets: ["latin"],
-  display: "swap",
-});
-
-const interDisplay = Inter_Tight({
-  variable: "--font-display",
-  subsets: ["latin"],
-  weight: ["500", "600", "700"],
   display: "swap",
 });
 
@@ -22,30 +21,38 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
-const chakraPetch = Chakra_Petch({
-  variable: "--font-chakra-petch",
-  subsets: ["latin"],
-  weight: ["600", "700"],
-  display: "swap",
-});
+/*
+  Titre et description par defaut : ceux des pages qui n'en declarent pas (console,
+  connexion). La vitrine et les offres declarent les leurs.
 
+  Open Graph et X ne portent ni titre ni description : Next les reprend du titre et de
+  la description de CHAQUE page. Les fixer ici les aurait figes sur toutes les pages qui
+  ne redefinissent pas `openGraph` — les mentions legales se seraient partagees sous le
+  titre de l'accueil.
+
+  Pas de canonique ici : elle serait heritee par toutes les pages qui n'en declarent pas
+  et les designerait toutes comme des copies de l'accueil. Chaque page publique declare
+  la sienne (l'accueil : `/`).
+*/
 export const metadata: Metadata = {
+  metadataBase: new URL(SITE_URL),
   title: {
-    default: "Jarvis Connect | Offres d'emploi & espace client",
+    default: "Jarvis Connect — Support informatique, développement et infogérance",
     template: "%s | Jarvis Connect",
   },
   description:
-    "Les offres d'emploi de Jarvis Connect et l'acces a la console RH, salarie et administration.",
+    "Jarvis Connect, ESN spécialisée dans le support informatique, le développement et l'infogérance : nos expertises, nos offres d'emploi et l'accès à votre espace sécurisé.",
   icons: {
     icon: "/favicon.ico?v=2",
   },
   openGraph: {
-    title: "Jarvis Connect | Offres d'emploi & espace client",
-    description:
-      "Consultez les offres d'emploi ouvertes chez Jarvis Connect et connectez-vous a votre espace.",
-    siteName: "Jarvis Connect",
+    siteName: SITE_NAME,
     locale: "fr_FR",
     type: "website",
+    images: [DEFAULT_SHARE_IMAGE],
+  },
+  twitter: {
+    card: "summary_large_image",
   },
 };
 
@@ -80,7 +87,7 @@ export default function RootLayout({
       */}
       <body
         suppressHydrationWarning
-        className={`${inter.variable} ${interDisplay.variable} ${geistMono.variable} ${chakraPetch.variable} antialiased`}
+        className={`${inter.variable} ${geistMono.variable} antialiased`}
       >
         {/*
           Pose trois marques, chacune sur son perimetre : `data-theme` sur <html>

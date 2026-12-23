@@ -41,8 +41,8 @@ export default function Mission() {
         </p>
 
         {/* Signature manuscrite, en BLANC sur le fond noir : `invert` retourne l'encre
-            noire de `signature-noir.png` (encre noire sur fond TRANSPARENT, derivee de
-            `signature.png`, dont le fond blanc opaque dessinait un rectangle une fois
+            noire de `signature-noir.png` (encre noire sur fond TRANSPARENT, derivee de l'ancien
+            `signature.png` — retire de public/ le 23/12/2026 —, dont le fond blanc opaque dessinait un rectangle une fois
             l'image tournee de 12°). */}
         <Image
           src="/Image/signature-noir.png"

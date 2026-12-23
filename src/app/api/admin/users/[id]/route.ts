@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { recordAdminAction } from "@/lib/admin-audit";
 import { ApiError, withActor } from "@/lib/api-handler";
 
 type RouteContext = {
@@ -92,20 +93,18 @@ export const PATCH = withActor<RouteContext>(
       return NextResponse.json({ success: true, profile: targetProfile });
     }
 
-    // Retrograder le dernier administrateur fermerait le back-office a tout le monde,
-    // sans recours depuis l'application.
+    /*
+      Le role d'un AUTRE administrateur n'est jamais modifiable d'ici — meme regle que la
+      reinitialisation de son mot de passe (voir ./password). Sans elle, un seul compte
+      admin compromis retrogradait tous les autres puis restait seul maitre du back-office.
+      La retrogradation d'un admin passe par la console Supabase, hors de l'application.
+      Cette regle couvre aussi l'ancien garde « dernier administrateur ».
+    */
     if (roleChanges && targetProfile.role === "admin") {
-      const { count, error: countError } = await authorized.adminClient
-        .from("profiles")
-        .select("id", { count: "exact", head: true })
-        .eq("role", "admin");
-
-      if (countError) {
-        throw new ApiError(countError.message, 400);
-      }
-      if ((count ?? 0) <= 1) {
-        throw new ApiError("Impossible de retirer le dernier compte administrateur.", 400);
-      }
+      throw new ApiError(
+        "Le role d'un administrateur ne peut pas etre modifie depuis cette page.",
+        403,
+      );
     }
 
     // Les affectations RH sont volontairement conservees : elles restent sans effet tant
@@ -122,6 +121,61 @@ export const PATCH = withActor<RouteContext>(
 
     if (updateError || !updatedProfile) {
       throw new ApiError(updateError?.message ?? "Mise a jour du type de compte impossible.", 400);
+    }
+
+    /*
+      Promotion admin : le rang est aussi pose dans `app_metadata`, que `getAuthorizedActor`
+      exige en plus de `profiles.role`. Seule la cle de service peut l'ecrire — c'est ce qui
+      empeche une ecriture frauduleuse dans `profiles` de suffire a devenir admin.
+
+      GoTrue FUSIONNE `app_metadata` cle par cle (une valeur null retire la cle) : les cles
+      existantes (`provider`, `providers`) sont conservees.
+
+      Ecrit APRES le profil : si cette etape echoue, le profil est remis a son role
+      precedent. Au pire (echec des deux), le compte porte le role admin sans le jeton
+      correspondant et se voit tout refuser — l'echec reste ferme, jamais ouvert.
+      Le nouvel admin n'a ses droits qu'a son prochain jeton (reconnexion, ou
+      rafraichissement automatique dans l'heure).
+    */
+    if (roleChanges && nextRole === "admin") {
+      const { error: metadataError } = await authorized.adminClient.auth.admin.updateUserById(
+        targetUserId,
+        { app_metadata: { role: "admin" } },
+      );
+      if (metadataError) {
+        await authorized.adminClient
+          .from("profiles")
+          .update({
+            role: targetProfile.role,
+            professional_status: targetProfile.professional_status,
+          })
+          .eq("id", targetUserId);
+        throw new ApiError(
+          `Promotion administrateur impossible : ${metadataError.message}`,
+          400,
+        );
+      }
+    }
+
+    if (roleChanges) {
+      await recordAdminAction(authorized.adminClient, {
+        actorId: authorized.user.id,
+        actorEmail: authorized.profile.email,
+        targetId: targetProfile.id,
+        targetEmail: targetProfile.email,
+        action: "role_change",
+        details: { from: targetProfile.role, to: nextRole },
+      });
+    }
+    if (statusChanges) {
+      await recordAdminAction(authorized.adminClient, {
+        actorId: authorized.user.id,
+        actorEmail: authorized.profile.email,
+        targetId: targetProfile.id,
+        targetEmail: targetProfile.email,
+        action: "professional_status_change",
+        details: { from: targetProfile.professional_status, to: nextProfessionalStatus },
+      });
     }
 
     return NextResponse.json({ success: true, profile: updatedProfile });
@@ -215,7 +269,9 @@ async function purgeUserData(adminClient: SupabaseClient, userId: string) {
     .eq("id", userId)
     .maybeSingle();
   const avatarPath = (avatarProfile as { avatar_url?: string | null } | null)?.avatar_url;
-  if (avatarPath) {
+  // Seulement sous `<id>/` : `avatar_url` a pu etre ecrit par l'utilisateur lui-meme, et
+  // y designer la photo d'un autre la ferait supprimer ici (meme garde qu'api/account/avatar).
+  if (avatarPath && avatarPath.startsWith(`${userId}/`) && !avatarPath.split("/").includes("..")) {
     await adminClient.storage.from("avatars").remove([avatarPath]);
   }
 
@@ -390,6 +446,27 @@ export const DELETE = withActor<RouteContext>(
       throw new ApiError("Tu ne peux pas supprimer ton propre compte admin.", 400);
     }
 
+    // Lu avant toute suppression : le role decide si l'operation est permise, et l'e-mail
+    // doit survivre au compte dans le journal d'administration.
+    const { data: targetProfile, error: targetError } = await authorized.adminClient
+      .from("profiles")
+      .select("id,email,role")
+      .eq("id", targetUserId)
+      .maybeSingle();
+    if (targetError) {
+      throw new ApiError(targetError.message, 400);
+    }
+
+    // Meme regle que le changement de role et le mot de passe : un admin ne supprime pas
+    // un autre admin, sans quoi un seul compte compromis effacait tous les autres.
+    // Un profil absent (compte auth orphelin) reste supprimable.
+    if (targetProfile?.role === "admin") {
+      throw new ApiError(
+        "Un compte administrateur ne peut pas etre supprime depuis cette page.",
+        403,
+      );
+    }
+
     // Le compte auth est supprime en dernier. Dans l'ordre inverse, un echec en cours de
     // route laissait un compte auth deja detruit et des donnees orphelines, sans aucun moyen
     // de relancer l'operation depuis l'interface. Ici, tout echec laisse le compte intact et
@@ -420,6 +497,19 @@ export const DELETE = withActor<RouteContext>(
         400,
       );
     }
+
+    // Journalise des que le profil est supprime, avant le compte auth : un echec de cette
+    // derniere etape n'enleve rien au fait que les donnees ont disparu. `targetId` est null
+    // car la ligne `profiles` visee par la cle etrangere n'existe plus ; l'identifiant est
+    // conserve dans le detail.
+    await recordAdminAction(authorized.adminClient, {
+      actorId: authorized.user.id,
+      actorEmail: authorized.profile.email,
+      targetId: null,
+      targetEmail: targetProfile?.email ?? null,
+      action: "account_delete",
+      details: { userId: targetUserId, ...purgeSummary },
+    });
 
     const { error: deleteAuthError } = await authorized.adminClient.auth.admin.deleteUser(
       targetUserId,

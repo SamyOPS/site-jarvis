@@ -14,6 +14,7 @@ import type {
   UnoSecret,
   UnoState,
 } from "@/domain/games";
+import { QUIZ_SKIP_DELAY_SECONDS } from "@/domain/games";
 import { forfeitPlayer, nextPlayer } from "@/lib/multiplayer-turns";
 import { initialTicTacToe3State, playTicTacToe3 } from "@/lib/tic-tac-toe-3-game";
 import { UNO_COLORS, autoDrawUno, drawUno, passUno, playUno, startUno } from "@/lib/uno-game";
@@ -38,7 +39,12 @@ export type MultiplayerContext = {
   /** L'appelant a créé la partie : il peut passer une question qui traîne. */
   isCreator: boolean;
   payload: Record<string, unknown> | null;
+  /** Lit d'abord ce que ce même coup a déjà écrit (tampon), puis `game_secrets`. */
   loadSecret: <T>(player: number) => Promise<T | null>;
+  /**
+   * Écrit dans le tampon du coup, versé dans `game_secrets` seulement si la partie est
+   * écrite (voir `SecretBuffer`) : un coup refusé en 409 ne laisse aucun secret derrière.
+   */
   saveSecret: (player: number, data: unknown) => Promise<void>;
 };
 
@@ -253,7 +259,18 @@ async function closeQuizRound(ctx: MultiplayerContext, state: QuizState): Promis
     ? outcome.winner === null
       ? { state: outcome.state, finished: true, winner: null, reason: null }
       : { state: outcome.state, finished: true, winner: outcome.winner, reason: "best_score" }
-    : { state: outcome.state };
+    : { state: { ...outcome.state, openedAt: new Date().toISOString() } };
+}
+
+/**
+ * Le créateur peut-il passer la question ? Seulement une fois tout le monde a répondu,
+ * ou `QUIZ_SKIP_DELAY_SECONDS` après son ouverture — horloge du serveur, pas du client.
+ * Rend le nombre de secondes à attendre encore (0 : il peut passer).
+ */
+function quizSkipWait(state: QuizState) {
+  if (quizRoundComplete(state) || !state.openedAt) return 0;
+  const elapsed = (Date.now() - Date.parse(state.openedAt)) / 1000;
+  return Number.isFinite(elapsed) ? Math.max(0, Math.ceil(QUIZ_SKIP_DELAY_SECONDS - elapsed)) : 0;
 }
 
 const quiz: MultiplayerEngine = {
@@ -261,7 +278,7 @@ const quiz: MultiplayerEngine = {
   async start({ gameId, count }) {
     const first = pickQuestion(gameId, []);
     if (!first) throw new ApiError("Banque de questions vide.", 500);
-    return startQuiz(count, first);
+    return { ...startQuiz(count, first), openedAt: new Date().toISOString() };
   },
   async play(ctx) {
     const current = ctx.state as QuizState;
@@ -276,9 +293,17 @@ const quiz: MultiplayerEngine = {
       return quizRoundComplete(next) ? closeQuizRound(ctx, next) : { state: next };
     }
 
-    // Un joueur ne répond pas : le créateur peut fermer la question sans lui.
+    /*
+      Un joueur ne répond pas : le créateur peut fermer la question sans lui — mais pas
+      dans la foulée de sa propre réponse, ce qui revenait à priver les autres de la
+      question. Il attend que tous aient répondu ou que le délai soit écoulé.
+    */
     if (ctx.payload?.action === "skip") {
       if (!ctx.isCreator) throw new ApiError("Seul le créateur de la partie peut passer une question.", 403);
+      const wait = quizSkipWait(current);
+      if (wait > 0) {
+        throw new ApiError(`Laissez aux autres le temps de répondre : encore ${wait} s avant de passer.`, 409);
+      }
       return closeQuizRound(ctx, current);
     }
 

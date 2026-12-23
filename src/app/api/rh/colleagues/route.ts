@@ -19,6 +19,13 @@ export const runtime = "nodejs";
  *
  * Le droit lui-meme n'est pas nouveau : la messagerie admet deja qu'un RH puisse ouvrir
  * une conversation avec n'importe quel autre RH.
+ *
+ * Seuls les RH VERIFIES sont des collegues : un compte qui s'est declare RH a l'inscription
+ * et attend sa validation n'est personne dans l'entreprise, et n'a pas a apparaitre (ni a
+ * exposer son telephone) dans l'annuaire des autres.
+ *
+ * Colonnes limitees a ce que lit la page Collaborateurs (liste et fiche contact du
+ * collegue, rh-workspace.tsx) : identite, contact, photo, role et statut d'emploi.
  */
 export const GET = withActor(
   ["rh", "admin"],
@@ -26,10 +33,9 @@ export const GET = withActor(
     const items = unwrap(
       await adminClient
         .from("profiles")
-        .select(
-          "id,email,full_name,phone,role,professional_status,employment_status,company_name,esn_partenaire,avatar_url",
-        )
+        .select("id,email,full_name,phone,role,employment_status,avatar_url")
         .eq("role", "rh")
+        .eq("professional_status", "verified")
         .neq("id", profile.id)
         .order("full_name", { ascending: true }),
     );

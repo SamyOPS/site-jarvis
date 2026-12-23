@@ -24,7 +24,6 @@ type ExplorerItem<TDoc> = DocumentListItem &
 
 type DocumentsExplorerListProps<TDoc extends ExplorerDocument> = {
   storageScope?: string | null;
-  preferencesAuthToken?: string | null;
 
   /** Contenu insere avant la liste — la barre de filtres cote salarie. */
   header?: ReactNode;
@@ -197,7 +196,6 @@ function trashMenuActions({
  */
 export function DocumentsExplorerList<TDoc extends ExplorerDocument>({
   storageScope,
-  preferencesAuthToken,
   header,
   showTrash,
   trashFolderItems,
@@ -243,7 +241,6 @@ export function DocumentsExplorerList<TDoc extends ExplorerDocument>({
             items={trashFolderItems}
             storageKey={storageKeys.trashFolders}
             storageScope={storageScope}
-            preferencesAuthToken={preferencesAuthToken}
             createdAtLabel="Date de mise à la corbeille"
             renderActions={(item, closeMenu) =>
               item.rowType !== "folder"
@@ -266,7 +263,6 @@ export function DocumentsExplorerList<TDoc extends ExplorerDocument>({
             items={trashDocumentItems}
             storageKey={storageKeys.trashDocuments}
             storageScope={storageScope}
-            preferencesAuthToken={preferencesAuthToken}
             createdAtLabel="Date de mise à la corbeille"
             renderActions={(item, closeMenu) =>
               item.rowType !== "document"
@@ -297,7 +293,6 @@ export function DocumentsExplorerList<TDoc extends ExplorerDocument>({
       items={items}
       storageKey={storageKeys.main}
       storageScope={storageScope}
-      preferencesAuthToken={preferencesAuthToken}
       columnControlPlacement="inline"
       onItemDoubleClick={(item) => {
         if (item.rowType === "folder") {

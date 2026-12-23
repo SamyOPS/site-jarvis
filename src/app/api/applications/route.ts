@@ -23,13 +23,44 @@ const allowedMimeTypes = new Set([
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 ]);
 const allowedExtensions = new Set(["pdf", "doc", "docx"]);
-const maxFileSize = 5 * 1024 * 1024;
+/*
+ * 4 Mo et non 5 : Vercel refuse tout corps de requete au-dela de 4,5 Mo, AVANT la route,
+ * avec une page 413 qui n'est pas du JSON — le candidat voyait une erreur generique au
+ * lieu de « fichier trop volumineux ». 4 Mo laissent la marge des autres champs et de
+ * l'enveloppe multipart. Meme plafond cote navigateur (job-application-dialog.tsx).
+ */
+const maxFileSize = 4 * 1024 * 1024;
+/** Corps de requete au-dela duquel on refuse sans meme lire le formulaire. */
+const maxRequestBytes = maxFileSize + 512 * 1024;
+
+/*
+ * Signature (« nombres magiques ») attendue en tete de fichier, par extension. Le nom et
+ * le type MIME viennent du navigateur et se falsifient librement : seuls les premiers
+ * octets disent ce qu'est vraiment le fichier depose dans le Storage.
+ *   - PDF  : « %PDF »
+ *   - DOC  : conteneur OLE2 (D0 CF 11 E0 A1 B1 1A E1)
+ *   - DOCX : archive ZIP (« PK\x03\x04 »)
+ */
+const fileSignatures: Record<string, number[]> = {
+  pdf: [0x25, 0x50, 0x44, 0x46],
+  doc: [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1],
+  docx: [0x50, 0x4b, 0x03, 0x04],
+};
 const storageBucket = "application-documents";
 const applicationsTable = "job_applications";
 const signedUrlTtlSeconds = 60 * 60 * 24 * 7;
 
 export async function POST(request: Request) {
   try {
+    // Hors Vercel (developpement, autre hebergeur), le meme plafond s'applique ici, en JSON.
+    const declaredLength = Number(request.headers.get("content-length") ?? 0);
+    if (declaredLength > maxRequestBytes) {
+      return NextResponse.json(
+        { error: "CV : fichier trop volumineux. Taille maximale : 4 Mo." },
+        { status: 413 },
+      );
+    }
+
     const formData = await request.formData();
     const jobId = String(formData.get("jobId") ?? "").trim();
     const firstName = String(formData.get("firstName") ?? "").trim();
@@ -69,7 +100,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Le CV est obligatoire." }, { status: 400 });
     }
 
-    const cvValidation = validateApplicationFile(cv);
+    const cvValidation = await validateApplicationFile(cv);
     if (cvValidation) {
       return NextResponse.json({ error: `CV : ${cvValidation}` }, { status: 400 });
     }
@@ -115,7 +146,7 @@ export async function POST(request: Request) {
      *
      * Cette ligne est le REGISTRE sur lequel s'appuient les plafonds anti-spam : tant
      * qu'elle n'existe pas, l'envoi suivant ne compte pas celui-ci et le plafond ne tient
-     * plus. L'écrire d'abord évite aussi de dépenser un upload de 5 Mo pour une
+     * plus. L'écrire d'abord évite aussi de dépenser un upload de 4 Mo pour une
      * candidature qu'on n'aurait pas su enregistrer, et lui laisse survivre à un échec de
      * l'upload — jusqu'ici, un Storage indisponible perdait le candidat.
      *
@@ -197,14 +228,22 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ ok: true, applicationId, stored, emailed });
   } catch (error) {
+    /*
+     * Jamais le message brut au candidat : il peut nommer une variable d'environnement,
+     * une table ou un bucket. Le detail part dans les journaux du serveur.
+     */
+    console.error("[applications] erreur inattendue", error);
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Erreur serveur." },
+      {
+        error:
+          "Votre candidature n'a pas pu être envoyée pour le moment. Merci de réessayer dans quelques instants.",
+      },
       { status: 500 },
     );
   }
 }
 
-function validateApplicationFile(file: File) {
+async function validateApplicationFile(file: File) {
   const extension = file.name.split(".").pop()?.toLowerCase() ?? "";
   if (!allowedExtensions.has(extension)) {
     return "format non autorisé. Formats acceptés : PDF, DOC, DOCX.";
@@ -213,12 +252,23 @@ function validateApplicationFile(file: File) {
     return "type de fichier non autorisé.";
   }
   if (file.size > maxFileSize) {
-    return "fichier trop volumineux. Taille maximale : 5 Mo.";
+    return "fichier trop volumineux. Taille maximale : 4 Mo.";
   }
   if (file.size === 0) {
     return "fichier vide.";
   }
+  if (!(await hasExpectedSignature(file, extension))) {
+    return "le contenu du fichier ne correspond pas à son format. Formats acceptés : PDF, DOC, DOCX.";
+  }
   return null;
+}
+
+/** Les premiers octets du fichier correspondent-ils a la signature de son extension ? */
+async function hasExpectedSignature(file: File, extension: string) {
+  const signature = fileSignatures[extension];
+  if (!signature) return false;
+  const head = new Uint8Array(await file.slice(0, signature.length).arrayBuffer());
+  return signature.every((byte, index) => head[index] === byte);
 }
 
 async function uploadApplicationFile(

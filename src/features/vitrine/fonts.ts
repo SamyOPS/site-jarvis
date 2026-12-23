@@ -12,9 +12,17 @@ import { DM_Sans, Geist, Instrument_Serif } from "next/font/google";
  * Elles restent absentes du layout racine a dessein : la console, qui compte le
  * plus de routes, n'en utilise aucune et n'a pas a les precharger.
  */
+/*
+ * `preload: false` : Geist n'est PAS affichee sur la vitrine (`font-sans` y reste fige
+ * sur Inter par `@theme inline`), seules les offres d'emploi, le dialogue de candidature
+ * et la page de connexion la demandent en style direct. La precharger sur chaque page
+ * de la vitrine telechargeait un fichier que personne ne lisait ; la ou elle sert, le
+ * navigateur la charge a la premiere utilisation.
+ */
 const geistSans = Geist({
   variable: "--font-geist-sans",
   subsets: ["latin"],
+  preload: false,
 });
 
 // Police plus douce (humaniste arrondie), pour les pages de contenu.

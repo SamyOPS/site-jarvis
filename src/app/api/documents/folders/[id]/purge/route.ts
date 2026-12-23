@@ -69,7 +69,9 @@ export async function DELETE(request: Request, context: RouteContext) {
 
     const { data: docs, error: docsError } = await auth.adminClient
       .from("employee_documents")
-      .select("id,employee_id,request_id,storage_bucket,storage_path")
+      .select(
+        "id,employee_id,request_id,storage_bucket,storage_path,status,invoice_number,document_type_id",
+      )
       .in("folder_id", subtreeFolderIds);
     if (docsError) {
       return NextResponse.json({ error: docsError.message }, { status: 400 });
@@ -77,19 +79,60 @@ export async function DELETE(request: Request, context: RouteContext) {
 
     const nowIso = new Date().toISOString();
 
-    // Un sous-arbre peut contenir les documents d'autres salaries : un RH range ceux de ses
-    // collaborateurs dans ses propres dossiers (voir /api/documents/items/[id]/move). La mise
-    // a la corbeille du dossier ne detache que les documents encore actifs, donc ceux deja
-    // dans la corbeille arrivent ici encore rattachés. Ils sont detaches, jamais supprimes :
-    // la purge d'un dossier ne doit detruire que les documents de son proprietaire.
-    const ownedDocs = (docs ?? []).filter(
-      (row: { employee_id?: string | null }) => row.employee_id === folder.owner_user_id,
-    );
-    const foreignDocumentIds = (docs ?? [])
-      .filter((row: { employee_id?: string | null }) => row.employee_id !== folder.owner_user_id)
-      .map((row: { id: string }) => row.id);
+    type PurgeCandidate = {
+      id: string;
+      employee_id: string | null;
+      request_id: string | null;
+      storage_bucket: string | null;
+      storage_path: string | null;
+      status: string | null;
+      invoice_number: string | null;
+      document_type_id: string | null;
+    };
 
-    for (const idsChunk of chunkArray(foreignDocumentIds, 500)) {
+    /*
+      Ce que la purge a le droit de DETRUIRE. Tout le reste du sous-arbre est seulement
+      detache (`folder_id = null`) : le document survit, hors de tout dossier.
+
+      - Documents d'autres salaries : un RH range ceux de ses collaborateurs dans ses propres
+        dossiers (voir /api/documents/items/[id]/move), et la mise a la corbeille du dossier
+        ne detache que les documents encore actifs. La purge d'un dossier ne detruit que les
+        documents de son proprietaire.
+      - Documents valides, ou factures numerotees : sans ce garde, deplacer une fiche de paie,
+        un CRA valide ou une facture dans un dossier, puis mettre ce dossier a la corbeille et
+        le purger, detruisait ce que les routes de suppression refusent de supprimer. Une
+        facture numerotee ne disparait jamais : la serie doit rester continue.
+      - Pour un RH, les types hors de son perimetre sur ce collaborateur : `canManageOwner`
+        ne controle plus haut que l'affectation, pas le type.
+    */
+    const allowedTypeCache = new Map<string, boolean>();
+    const canDestroyType = async (documentTypeId: string | null) => {
+      const key = documentTypeId ?? "";
+      if (!allowedTypeCache.has(key)) {
+        allowedTypeCache.set(
+          key,
+          await canManageOwner(auth, folder.owner_user_id, documentTypeId ?? undefined),
+        );
+      }
+      return allowedTypeCache.get(key) === true;
+    };
+
+    const destroyableDocs: PurgeCandidate[] = [];
+    const detachedDocumentIds: string[] = [];
+    for (const row of (docs ?? []) as PurgeCandidate[]) {
+      const destroyable =
+        row.employee_id === folder.owner_user_id &&
+        row.status !== "validated" &&
+        !row.invoice_number &&
+        (await canDestroyType(row.document_type_id));
+      if (destroyable) {
+        destroyableDocs.push(row);
+      } else {
+        detachedDocumentIds.push(row.id);
+      }
+    }
+
+    for (const idsChunk of chunkArray(detachedDocumentIds, 500)) {
       const { error: detachError } = await auth.adminClient
         .from("employee_documents")
         .update({ folder_id: null, updated_at: nowIso })
@@ -99,17 +142,15 @@ export async function DELETE(request: Request, context: RouteContext) {
       }
     }
 
-    const documentIds = ownedDocs.map((row: { id: string }) => row.id);
+    const documentIds = destroyableDocs.map((row) => row.id);
 
     // Les fichiers partent avant les lignes qui les referencent. Dans l'ordre inverse, un
     // echec du storage laisse des fichiers orphelins que plus aucune ligne ne designe : ils
     // deviennent introuvables et impossibles a nettoyer.
     const storagePathsByBucket = new Map<string, string[]>();
-    for (const row of ownedDocs) {
-      const bucket = String(
-        (row as { storage_bucket?: string | null }).storage_bucket ?? "employee-documents",
-      );
-      const path = String((row as { storage_path?: string | null }).storage_path ?? "");
+    for (const row of destroyableDocs) {
+      const bucket = String(row.storage_bucket ?? "employee-documents");
+      const path = String(row.storage_path ?? "");
       if (!path) continue;
       const list = storagePathsByBucket.get(bucket) ?? [];
       list.push(path);
@@ -133,9 +174,9 @@ export async function DELETE(request: Request, context: RouteContext) {
     if (documentIds.length) {
       const requestIds = Array.from(
         new Set(
-          ownedDocs
-            .map((row: { request_id?: string | null }) => row.request_id)
-            .filter((value: string | null | undefined): value is string => Boolean(value)),
+          destroyableDocs
+            .map((row) => row.request_id)
+            .filter((value): value is string => Boolean(value)),
         ),
       );
 
@@ -197,7 +238,7 @@ export async function DELETE(request: Request, context: RouteContext) {
       success: true,
       deletedFolders: subtreeFolderIds.length,
       deletedDocuments: documentIds.length,
-      detachedDocuments: foreignDocumentIds.length,
+      detachedDocuments: detachedDocumentIds.length,
     });
   } catch (error) {
     return NextResponse.json(

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { isIP } from "node:net";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -6,7 +7,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
  * Garde-fous du formulaire de candidature publique.
  *
  * `/api/applications` est la seule route d'ecriture ouverte a tous : chaque appel uploade
- * un fichier de 5 Mo, insere une ligne et declenche un e-mail. Sans plafond, une boucle
+ * un fichier de 4 Mo, insere une ligne et declenche un e-mail. Sans plafond, une boucle
  * suffit a saturer la boite de reception et le Storage.
  *
  * Quatre filtres, du moins cher au plus cher, AUCUN visible du candidat :
@@ -66,7 +67,43 @@ export function hashClientIp(ip: string | null) {
   if (!ip) return null;
   const salt = process.env.APPLICATION_IP_SALT || process.env.SUPABASE_CV_SERVICE_ROLE_KEY;
   if (!salt) return null;
-  return createHash("sha256").update(`${salt}:${ip}`).digest("hex");
+  return createHash("sha256").update(`${salt}:${clientNetworkKey(ip)}`).digest("hex");
+}
+
+/**
+ * Ce que le plafond par IP doit reconnaitre : l'adresse IPv4, ou le RESEAU /64 en IPv6.
+ *
+ * Un abonne IPv6 recoit en general un /64 entier (2^64 adresses), et la plupart des
+ * systemes changent d'adresse dans ce bloc d'eux-memes (adresses temporaires). Compte
+ * adresse par adresse, le plafond se contournait sans effort ; compte par /64, il vise
+ * la connexion, comme en IPv4.
+ *
+ * Une IPv4 transportee en IPv6 (`::ffff:a.b.c.d`) est ramenee a l'IPv4. Une forme que
+ * l'on ne sait pas developper (IPv4 embarquee autrement) est gardee telle quelle :
+ * moins efficace, jamais bloquante.
+ */
+function clientNetworkKey(ip: string) {
+  const address = ip.trim().toLowerCase().split("%")[0];
+  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(address);
+  if (mapped && isIP(mapped[1]) === 4) return mapped[1];
+  if (isIP(address) !== 6) return address;
+
+  const groups = expandIpv6(address);
+  return groups ? `${groups.slice(0, 4).join(":")}::/64` : address;
+}
+
+/** Les huit groupes d'une IPv6 ecrite en hexadecimal, `::` developpe. `null` sinon. */
+function expandIpv6(address: string) {
+  const halves = address.split("::");
+  if (halves.length > 2) return null;
+  const left = halves[0] ? halves[0].split(":") : [];
+  const right = halves.length === 2 && halves[1] ? halves[1].split(":") : [];
+  const missing = 8 - left.length - right.length;
+  if (halves.length === 2 ? missing < 1 : missing !== 0) return null;
+
+  const groups = [...left, ...Array<string>(halves.length === 2 ? missing : 0).fill("0"), ...right];
+  if (!groups.every((group) => /^[0-9a-f]{1,4}$/.test(group))) return null;
+  return groups.map((group) => parseInt(group, 16).toString(16));
 }
 
 /** Le champ piege n'existe que dans le DOM : rempli, l'envoi ne vient pas d'un humain. */

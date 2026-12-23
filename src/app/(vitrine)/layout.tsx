@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 
 import PageTransition from "@/components/vitrine/page-transition";
+import { SkipLink } from "@/components/vitrine/skip-link";
 import { VitrineScope } from "@/components/vitrine/vitrine-scope";
 import { VITRINE_FONT_VARS } from "@/features/vitrine/fonts";
 
@@ -33,6 +34,11 @@ export default function VitrineLayout({
   return (
     <div className={`${VITRINE_FONT_VARS} flex min-h-dvh flex-col`}>
       <VitrineScope />
+      {/*
+        Premier arret de la tabulation, avant la barre du haut que chaque page monte. La
+        cible (`id="contenu"`) est posee par chaque page sur son premier bloc de contenu.
+      */}
+      <SkipLink />
       <PageTransition>{children}</PageTransition>
     </div>
   );

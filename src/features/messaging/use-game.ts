@@ -108,9 +108,10 @@ export function useGame(gameId: string | null) {
   }, [refresh]);
 
   /*
-    Ouverture = tentative de rejoindre. La route est idempotente : pour un joueur deja
-    assis, ou une partie deja lancee, elle rend simplement l'etat courant. Cliquer sur
-    l'invitation suffit donc a lancer la partie, sans second bouton.
+    Ouverture = simple LECTURE. Rejoindre est un geste explicite (`join`, bouton
+    « Rejoindre ») : ouvrir une invitation pour voir de quoi il s'agit asseyait
+    l'utilisateur et lançait la partie — dans un groupe, n'importe quel curieux prenait
+    la place, et refermer la fenêtre comptait ensuite comme une défaite.
   */
   useEffect(() => {
     if (!gameId) {
@@ -122,10 +123,8 @@ export function useGame(gameId: string | null) {
     setError(null);
     void (async () => {
       try {
-        const joined = await call(`/api/messages/games/${encodeURIComponent(gameId)}/join`, {
-          method: "POST",
-        });
-        if (!cancelled) setGame(joined);
+        const opened = await call(`/api/messages/games/${encodeURIComponent(gameId)}`);
+        if (!cancelled) setGame(opened);
       } catch (caught) {
         if (!cancelled) {
           setError(caught instanceof Error ? caught.message : "Ouverture de la partie impossible.");
@@ -245,6 +244,25 @@ export function useGame(gameId: string | null) {
     [submitMove],
   );
 
+  /**
+   * Prend une place libre : second joueur d'un jeu à deux (la partie démarre), ou place à
+   * la table d'un jeu à plusieurs (elle démarre quand la table est pleine).
+   */
+  const join = useCallback(async () => {
+    const current = gameRef.current;
+    if (!current) return;
+    setPending(true);
+    try {
+      accept(await call(`/api/messages/games/${encodeURIComponent(current.id)}/join`, { method: "POST" }));
+      setError(null);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Impossible de rejoindre la partie.");
+      void refresh();
+    } finally {
+      setPending(false);
+    }
+  }, [accept, call, refresh]);
+
   /** Lance une partie à plusieurs avant que la table soit pleine (créateur seulement). */
   const start = useCallback(async () => {
     const current = gameRef.current;
@@ -287,6 +305,7 @@ export function useGame(gameId: string | null) {
     /** Coup quelconque, dans le format attendu par le moteur du jeu. */
     sendMove: submitMove,
     playMove,
+    join,
     start,
     resign,
   };

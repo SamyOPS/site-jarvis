@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Flag, Loader2 } from "lucide-react";
+import { Flag, Loader2, LogIn } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -25,6 +25,7 @@ import {
   GAME_RESULT_REASONS,
   gameCatalogEntry,
   isMultiplayerGame,
+  playerRange,
   seatOf,
   type GameItem,
   type GameType,
@@ -91,8 +92,9 @@ function describeMultiplayer(game: GameItem, currentUserId: string, nameOf: (id:
 /**
  * Partie ouverte depuis une invitation du fil, quel que soit le jeu.
  *
- * Ouvrir la fenetre suffit a rejoindre la partie (voir use-game) : l'invite clique sur
- * l'invitation, le plateau s'affiche et la partie commence.
+ * Ouvrir la fenetre ne fait que MONTRER la partie (voir use-game) : pour jouer, l'invite
+ * clique « Rejoindre ». Dans un groupe, ouvrir une invitation par curiosite ne doit ni
+ * prendre la place d'un autre ni engager une partie que l'on perdrait en refermant.
  */
 export function GameDialog({
   gameId,
@@ -103,7 +105,7 @@ export function GameDialog({
   onRematch,
   chat,
 }: GameDialogProps) {
-  const { game, loading, pending, error, sendMove, playMove, start, resign } = useGame(gameId);
+  const { game, loading, pending, error, sendMove, playMove, join, start, resign } = useGame(gameId);
 
   // Jeu à plusieurs : joueurs désignés par leur rang, plateau et règles à part.
   const multiplayer = isMultiplayerGame(game?.gameType);
@@ -133,6 +135,13 @@ export function GameDialog({
   const isPlayer = multiplayer ? playerIndex >= 0 : !!seat;
   const myTurn = !!game && (multiplayer ? isPlayerToPlay(game, playerIndex) : !!seat && isSeatToPlay(game, seat));
   const entry = gameCatalogEntry(game?.gameType);
+  // Place libre dans une partie en attente : le bouton « Rejoindre » s'affiche.
+  const canJoin =
+    !!game &&
+    !!entry &&
+    game.status === "pending" &&
+    !isPlayer &&
+    (multiplayer ? game.players.length < playerRange(entry).max : !game.playerTwoId);
 
   /*
     Annonce de fin de partie : seulement quand la partie se termine SOUS LES YEUX de
@@ -230,10 +239,25 @@ export function GameDialog({
                 nameOf={resolveName}
                 sendMove={(body, optimistic) => void sendMove(body, optimistic)}
                 onStart={() => void start()}
+                onJoin={canJoin ? () => void join() : undefined}
               />
             ) : game && seat && game.status === "pending" ? (
               <div className="flex aspect-[2/1] items-center justify-center rounded-app-card bg-app-surface-hover p-6 text-center text-app-sm text-app-text-secondary">
                 {entry?.icon} La partie commencera dès que {opponentName} l&apos;aura rejointe.
+              </div>
+            ) : game && canJoin ? (
+              // Invitation ouverte sans y repondre : rejoindre est un choix, pas un effet de l'ouverture.
+              <div className="flex aspect-[2/1] flex-col items-center justify-center gap-4 rounded-app-card bg-app-surface-hover p-6 text-center text-app-sm text-app-text-secondary">
+                <p>
+                  {entry?.icon}{" "}
+                  {game.createdBy
+                    ? `${resolveName(game.createdBy)} propose une partie.`
+                    : "Partie en attente d'un second joueur."}
+                </p>
+                <Button type="button" size="sm" onClick={() => void join()} disabled={pending}>
+                  {pending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <LogIn className="mr-2 h-4 w-4" />}
+                  Rejoindre la partie
+                </Button>
               </div>
             ) : game && !seat ? (
               // Membre du groupe qui ne joue pas : il suit la partie par le fil.

@@ -117,6 +117,8 @@ function SearchableFilterSelect({
                 }
               }}
               placeholder="Rechercher..."
+              // Le texte indicatif disparait a la saisie et n'est pas un nom accessible.
+              aria-label={`Rechercher dans le filtre ${fieldLabels[field].toLowerCase()}`}
               className="h-7 w-full rounded border border-[#dbe6f3] bg-white pl-8 pr-2 text-xs text-[#0A1A2F] outline-none focus:border-[#9bb8da]"
             />
           </div>
@@ -176,6 +178,7 @@ export function DocumentFiltersBar({
         ) : (
           <div key={field} className="relative">
             <select
+              aria-label={`Filtrer par ${fieldLabels[field].toLowerCase()}`}
               value={values[field]}
               onChange={(event) => onChange(field, event.target.value)}
               className={`h-8 appearance-none rounded-md border border-[#c7d7ea] bg-white px-3 pr-8 text-xs font-medium text-[#0A1A2F] outline-none transition focus:border-[#9bb8da] ${fieldWidths[field]}`}

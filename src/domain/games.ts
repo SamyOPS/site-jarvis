@@ -424,9 +424,21 @@ export type QuizState = MultiplayerTurnState & {
   asked: number[];
   scores: number[];
   history: QuizRound[];
+  /**
+   * Ouverture de la question en cours (ISO), posée par le serveur. Sert à retenir le
+   * créateur de passer une question avant `QUIZ_SKIP_DELAY_SECONDS`. Absente des parties
+   * lancées avant son ajout : le créateur peut alors passer sans attendre, comme avant.
+   */
+  openedAt?: string;
 };
 
 export type QuizSecret = { answers: Record<string, number> };
+
+/**
+ * Délai avant que le créateur puisse passer une question. Sans lui, il répondait puis
+ * passait aussitôt, privant les autres de la question — et de ses points.
+ */
+export const QUIZ_SKIP_DELAY_SECONDS = 20;
 
 // ---------------------------------------------------------------------------
 // Partie

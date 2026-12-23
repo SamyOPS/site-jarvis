@@ -2,11 +2,13 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import Footer from "@/components/vitrine/footer";
 import Menu from "@/components/vitrine/menu";
+import { SKIP_TARGET_ID } from "@/components/vitrine/skip-link";
 
 export const metadata: Metadata = {
   title: "Conditions générales d'utilisation — Jarvis Connect",
   description:
     "Conditions générales d'utilisation du site Jarvis Connect : accès au site, espace sécurisé, propriété intellectuelle, responsabilité.",
+  alternates: { canonical: "/cgu" },
 };
 
 const infosLegales = [
@@ -28,7 +30,7 @@ export default function CguPage() {
         <Menu />
 
         {/* Titre + date */}
-        <header className="px-6 pt-32 sm:px-12 sm:pt-40">
+        <header id={SKIP_TARGET_ID} className="px-6 pt-32 sm:px-12 sm:pt-40">
           <h1 className="text-center text-[clamp(2.5rem,9vw,8rem)] font-bold uppercase leading-[0.95] tracking-tight">
             Conditions générales d&apos;utilisation
           </h1>

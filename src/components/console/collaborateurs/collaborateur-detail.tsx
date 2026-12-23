@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { ArrowLeft, ChevronDown, FilePlus, MessageSquare, Pencil } from "lucide-react";
 
@@ -109,7 +109,6 @@ type CollaborateurDetailProps<TDoc extends DetailDocumentItem> = {
     /** Nombre total AVANT filtrage, pour la tuile. */
     totalCount: number;
     storageScope: string | null;
-    authToken: string | null;
     filterValues: Record<"type" | "period" | "status" | "owner", string>;
     filterOptions: Record<
       "type" | "period" | "status" | "owner",
@@ -226,11 +225,29 @@ const FIELD_CLASS =
  * L'intitule n'est plus en capitales. Le tableau de bord n'en emploie nulle part, et
  * `uppercase tracking-wide` sur dix intitules d'affilee criait plus fort que les valeurs
  * qu'ils annoncent.
+ *
+ * `htmlFor` fait de l'intitule un vrai `<label>`, relie au champ : sans lui, un lecteur
+ * d'ecran annoncait « zone d'edition » sans dire laquelle. Il n'est passe qu'en edition —
+ * en lecture il n'y a pas de champ a nommer, et l'intitule reste un simple texte.
  */
-function Field({ label, children }: { label: string; children: ReactNode }) {
+function Field({
+  label,
+  htmlFor,
+  children,
+}: {
+  label: string;
+  htmlFor?: string;
+  children: ReactNode;
+}) {
   return (
     <div>
-      <p className="text-app-xs text-app-text-muted">{label}</p>
+      {htmlFor ? (
+        <label htmlFor={htmlFor} className="block text-app-xs text-app-text-muted">
+          {label}
+        </label>
+      ) : (
+        <p className="text-app-xs text-app-text-muted">{label}</p>
+      )}
       <div className="mt-1 text-app-sm text-app-text-secondary">{children}</div>
     </div>
   );
@@ -283,6 +300,10 @@ export function ConsoleCollaborateurDetail<TDoc extends DetailDocumentItem>({
   const openRequestsCount = requests.filter(
     (request) => !["validated", "cancelled"].includes(request.status),
   ).length;
+  // Identifiants des champs du profil de facturation, et seulement en edition : hors
+  // edition, aucun champ ne porte ces identifiants (voir `Field`).
+  const idPrefix = useId();
+  const fieldId = (name: string) => (editing ? `${idPrefix}-${name}` : undefined);
 
   return (
     <div className="space-y-2">
@@ -446,9 +467,10 @@ export function ConsoleCollaborateurDetail<TDoc extends DetailDocumentItem>({
               )}
             </Field>
 
-            <Field label="Adresse">
+            <Field label="Adresse" htmlFor={fieldId("address1")}>
               {editing ? (
                 <input
+                  id={fieldId("address1")}
                   value={billingDraft.addressLine1}
                   onChange={(event) => onBillingDraftChange({ addressLine1: event.target.value })}
                   className={FIELD_CLASS}
@@ -458,9 +480,10 @@ export function ConsoleCollaborateurDetail<TDoc extends DetailDocumentItem>({
               )}
             </Field>
 
-            <Field label="Complément d'adresse">
+            <Field label="Complément d'adresse" htmlFor={fieldId("address2")}>
               {editing ? (
                 <input
+                  id={fieldId("address2")}
                   value={billingDraft.addressLine2}
                   onChange={(event) => onBillingDraftChange({ addressLine2: event.target.value })}
                   className={FIELD_CLASS}
@@ -500,9 +523,10 @@ export function ConsoleCollaborateurDetail<TDoc extends DetailDocumentItem>({
               )}
             </Field>
 
-            <Field label="E-mail de facturation">
+            <Field label="E-mail de facturation" htmlFor={fieldId("email")}>
               {editing ? (
                 <input
+                  id={fieldId("email")}
                   value={billingDraft.email}
                   onChange={(event) => onBillingDraftChange({ email: event.target.value })}
                   className={FIELD_CLASS}
@@ -512,9 +536,10 @@ export function ConsoleCollaborateurDetail<TDoc extends DetailDocumentItem>({
               )}
             </Field>
 
-            <Field label="Téléphone de facturation">
+            <Field label="Téléphone de facturation" htmlFor={fieldId("phone")}>
               {editing ? (
                 <input
+                  id={fieldId("phone")}
                   value={billingDraft.phone}
                   onChange={(event) => onBillingDraftChange({ phone: event.target.value })}
                   className={FIELD_CLASS}
@@ -524,9 +549,10 @@ export function ConsoleCollaborateurDetail<TDoc extends DetailDocumentItem>({
               )}
             </Field>
 
-            <Field label="SIRET">
+            <Field label="SIRET" htmlFor={fieldId("siret")}>
               {editing ? (
                 <input
+                  id={fieldId("siret")}
                   value={billingDraft.siret}
                   onChange={(event) => onBillingDraftChange({ siret: event.target.value })}
                   className={FIELD_CLASS}
@@ -536,9 +562,10 @@ export function ConsoleCollaborateurDetail<TDoc extends DetailDocumentItem>({
               )}
             </Field>
 
-            <Field label="IBAN">
+            <Field label="IBAN" htmlFor={fieldId("iban")}>
               {editing ? (
                 <input
+                  id={fieldId("iban")}
                   value={billingDraft.iban}
                   onChange={(event) => onBillingDraftChange({ iban: event.target.value })}
                   className={FIELD_CLASS}
@@ -548,9 +575,10 @@ export function ConsoleCollaborateurDetail<TDoc extends DetailDocumentItem>({
               )}
             </Field>
 
-            <Field label="BIC">
+            <Field label="BIC" htmlFor={fieldId("bic")}>
               {editing ? (
                 <input
+                  id={fieldId("bic")}
                   value={billingDraft.bic}
                   onChange={(event) => onBillingDraftChange({ bic: event.target.value })}
                   className={FIELD_CLASS}
@@ -639,7 +667,6 @@ export function ConsoleCollaborateurDetail<TDoc extends DetailDocumentItem>({
             items={documents.items}
             storageKey="rh-collab-detail-documents-columns"
             storageScope={documents.storageScope}
-            preferencesAuthToken={documents.authToken}
             columnControlPlacement="inline"
             onItemDoubleClick={(item) => {
               if (item.fileName.toLowerCase().endsWith(".pdf") && item.storagePath) {

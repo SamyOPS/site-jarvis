@@ -35,7 +35,7 @@ function getOptionalDailyRate(value: unknown) {
   if (!raw) return null;
   const parsed = Number(raw);
   if (!Number.isFinite(parsed) || parsed <= 0) {
-    throw new Error('Le champ "tarif journalier" est invalide.');
+    throw new ApiError('Le champ "tarif journalier" est invalide.', 400);
   }
   return parsed;
 }

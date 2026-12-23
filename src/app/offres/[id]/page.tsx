@@ -1,6 +1,8 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
+import { cache } from "react";
 
 import {
   KICKER,
@@ -12,8 +14,14 @@ import {
 import { JobApplicationDialog } from "@/components/offres/job-application-dialog";
 import Footer from "@/components/vitrine/footer";
 import Menu from "@/components/vitrine/menu";
+import { SKIP_TARGET_ID, SkipLink } from "@/components/vitrine/skip-link";
 import { VITRINE_FONT_VARS } from "@/features/vitrine/fonts";
-import { getCvSupabaseClient } from "@/lib/cv-supabase";
+import { DEFAULT_SHARE_IMAGE, SITE_NAME, SITE_URL } from "@/features/vitrine/seo";
+import {
+  JOB_OFFER_COLUMNS,
+  getCvSupabaseClient,
+  type PublishedJobOffer,
+} from "@/lib/cv-supabase";
 
 // Intertitre d'une rubrique de la description, et ligne de liste a puces.
 const SECTION_TITLE =
@@ -23,17 +31,40 @@ const BULLET_MARK = "mt-3 h-px w-3 shrink-0 bg-zinc-900";
 
 export const revalidate = 60;
 
-type JobOffer = {
-  id: string;
-  title: string;
-  company_name: string | null;
-  client: string | null;
-  location: string | null;
-  contract_type: string | null;
-  description: string | null;
-  status: string | null;
-  created_at: string;
+type JobOffer = PublishedJobOffer;
+
+type OfferPageProps = { params: Promise<{ id: string }> };
+
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/*
+  Libelles du statut. Seules les offres publiees arrivent jusqu'ici : la valeur brute
+  « published » s'affichait telle quelle dans la pastille. Un statut sans libelle n'est
+  pas affiche.
+*/
+const STATUS_LABELS: Record<string, string> = {
+  published: "Offre ouverte",
 };
+
+/*
+  Type de contrat (texte libre saisi dans la console) vers `employmentType` de
+  schema.org. Un contrat non reconnu n'est pas declare plutot que mal declare.
+*/
+const EMPLOYMENT_TYPES: Array<[RegExp, string]> = [
+  [/\bcdi\b/i, "FULL_TIME"],
+  [/\bcdd\b|int[eé]rim/i, "TEMPORARY"],
+  [/freelance|ind[eé]pendant|portage/i, "CONTRACTOR"],
+  [/stage|stagiaire/i, "INTERN"],
+  [/alternance|apprentissage/i, "OTHER"],
+];
+
+/** Description courte pour les moteurs et les apercus de partage (~160 signes). */
+function offerSummary(offer: JobOffer) {
+  const text = (offer.description ?? "").replace(/\s+/g, " ").trim();
+  if (text) return text.length > 160 ? `${text.slice(0, 157).trimEnd()}…` : text;
+  const details = [offer.contract_type, offer.location].filter(Boolean).join(" · ");
+  return `Offre d'emploi${details ? ` (${details})` : ""} chez Jarvis Connect. Postulez en ligne.`;
+}
 
 type DescriptionSections = {
   contexte: string[];
@@ -84,29 +115,93 @@ const parseOfferDescription = (description: string | null): DescriptionSections 
   return sections;
 };
 
-async function fetchOffer(id: string): Promise<JobOffer | null> {
+/*
+  Memoise pour la duree d'un rendu : `generateMetadata` et la page la demandent toutes
+  deux, une seule requete part. Un identifiant qui n'est pas un uuid ne va pas jusqu'a
+  la base (la colonne est un uuid : la requete echouerait de toute facon).
+*/
+const fetchOffer = cache(async (id: string): Promise<JobOffer | null> => {
+  if (!uuidPattern.test(id)) return null;
   try {
     const client = getCvSupabaseClient();
     const { data, error } = await client
       .from("appels_offres")
-      .select("id,title,company_name,client,location,contract_type,description,status,created_at")
+      .select(JOB_OFFER_COLUMNS)
       .eq("id", id)
       .eq("status", "published")
       .is("deleted_at", null)
       .maybeSingle();
 
+    if (error) console.error(`[offres] lecture de l'offre ${id} impossible :`, error.message);
     if (error || !data) return null;
     return data as JobOffer;
-  } catch {
+  } catch (error) {
+    console.error(`[offres] lecture de l'offre ${id} impossible :`, error);
     return null;
   }
+});
+
+export async function generateMetadata({ params }: OfferPageProps): Promise<Metadata> {
+  const { id } = await params;
+  const offer = await fetchOffer(id);
+  if (!offer) return { title: "Offre introuvable", robots: { index: false } };
+
+  const title = offer.location ? `${offer.title} — ${offer.location}` : offer.title;
+  const description = offerSummary(offer);
+  const url = `/offres/${offer.id}`;
+
+  return {
+    title,
+    description,
+    alternates: { canonical: url },
+    // Redefinir `openGraph` remplace celui du layout racine : nom du site, langue et
+    // image de partage sont donc repris ici.
+    openGraph: {
+      type: "website",
+      url,
+      title,
+      description,
+      siteName: SITE_NAME,
+      locale: "fr_FR",
+      images: [DEFAULT_SHARE_IMAGE],
+    },
+  };
 }
 
-export default async function OffresDetailPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function OffresDetailPage({ params }: OfferPageProps) {
   const { id } = await params;
   const offer = await fetchOffer(id);
 
   if (!offer) notFound();
+
+  const statusLabel = offer.status ? STATUS_LABELS[offer.status] : undefined;
+  const employmentType = offer.contract_type
+    ? EMPLOYMENT_TYPES.find(([pattern]) => pattern.test(offer.contract_type ?? ""))?.[1]
+    : undefined;
+
+  /*
+    Donnees structurees JobPosting (Google for Jobs). `<` echappe comme pour les
+    actualites : le JSON est pose dans une balise <script>, une description contenant
+    « </script> » ne doit pas pouvoir la refermer.
+  */
+  const jsonLd = JSON.stringify({
+    "@context": "https://schema.org",
+    "@type": "JobPosting",
+    title: offer.title,
+    description: offer.description?.trim() || offerSummary(offer),
+    datePosted: offer.created_at,
+    url: `${SITE_URL}/offres/${offer.id}`,
+    hiringOrganization: { "@type": "Organization", name: SITE_NAME, sameAs: SITE_URL },
+    ...(employmentType ? { employmentType } : {}),
+    ...(offer.location
+      ? {
+          jobLocation: {
+            "@type": "Place",
+            address: { "@type": "PostalAddress", addressLocality: offer.location },
+          },
+        }
+      : {}),
+  }).replace(/</g, "\\u003c");
 
   const descriptionSections = parseOfferDescription(offer.description);
   const hasAnyDescriptionSection =
@@ -126,11 +221,14 @@ export default async function OffresDetailPage({ params }: { params: Promise<{ i
         className={`${VITRINE_FONT_VARS} min-h-dvh bg-white text-zinc-900`}
         style={{ fontFamily: "var(--font-geist-sans)" }}
       >
+        {/* Premier arret de la tabulation : saute la barre jusqu'au contenu. */}
+        <SkipLink />
         {/* Barre : logo + Contactez nous + burger + panneau */}
         <Menu />
 
         {/* Meme marge haute que la liste : la barre fixe ne reserve rien. */}
-        <main className="px-6 pb-16 pt-32 sm:px-12 sm:pb-20 sm:pt-40 lg:pb-24">
+        <main id={SKIP_TARGET_ID} className="px-6 pb-16 pt-32 sm:px-12 sm:pb-20 sm:pt-40 lg:pb-24">
+          <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd }} />
           <div className="mx-auto w-full max-w-6xl">
             <div className="mb-12 flex flex-wrap items-center gap-3 text-sm sm:mb-16">
               <Link href="/offres" className={TEXT_LINK}>
@@ -139,16 +237,16 @@ export default async function OffresDetailPage({ params }: { params: Promise<{ i
                 <span aria-hidden className={TRACE} />
               </Link>
               <span className="text-zinc-900/25">|</span>
-              <span className="text-xs font-semibold uppercase tracking-[0.2em] text-zinc-900/50">Carrières</span>
+              <span className="text-xs font-semibold uppercase tracking-[0.2em] text-zinc-900/70">Carrières</span>
             </div>
 
             <div className="grid gap-16 lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-24">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-3">
                   <span className={KICKER}>Offre d&apos;emploi</span>
-                  {offer.status && (
+                  {statusLabel && (
                     <span className="rounded-full border border-zinc-900 px-3 py-1 text-xs font-semibold uppercase tracking-[0.2em]">
-                      {offer.status}
+                      {statusLabel}
                     </span>
                   )}
                 </div>

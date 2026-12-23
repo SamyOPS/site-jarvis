@@ -22,8 +22,6 @@ export function roleLabel(role: string | null) {
   return ROLE_LABELS[role] ?? role;
 }
 
-export type ProfessionalStatus = "none" | "pending" | "verified" | "rejected";
-
 /**
  * Le statut de validation n'a de sens que pour ces types de compte : c'est lui qui leur
  * ouvre les routes metier (le serveur refuse un compte non « verified »). Un candidat n'en

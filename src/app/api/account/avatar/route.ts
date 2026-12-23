@@ -15,7 +15,14 @@ export const runtime = "nodejs";
 
 const SESSION = { missingSession: "Session manquante." };
 
-/** Chemin actuel de la photo, pour pouvoir retirer l'ancien fichier. */
+/**
+ * Chemin actuel de la photo, pour pouvoir retirer l'ancien fichier.
+ *
+ * Rend null si le chemin n'est pas dans le dossier de l'utilisateur. `avatar_url` est une
+ * colonne que le navigateur a pu ecrire directement : y placer « <autre-id>/photo.jpg »
+ * faisait supprimer la photo d'un autre compte, avec la cle de service, au prochain envoi
+ * ou retrait. On ne retire donc jamais que ce qui est sous `<son-id>/`.
+ */
 async function currentAvatarPath(
   adminClient: Parameters<typeof avatarPublicUrl>[0],
   userId: string,
@@ -23,7 +30,13 @@ async function currentAvatarPath(
   const row = unwrap(
     await adminClient.from("profiles").select("avatar_url").eq("id", userId).single(),
   ) as { avatar_url: string | null };
-  return row.avatar_url;
+  const path = row.avatar_url;
+  // Les segments « .. » sont refuses aussi : « <son-id>/../<autre-id>/x » passerait le
+  // controle de prefixe.
+  if (!path || !path.startsWith(`${userId}/`) || path.split("/").includes("..")) {
+    return null;
+  }
+  return path;
 }
 
 /**

@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -42,6 +42,10 @@ type MessageThreadProps = {
   isGroup?: boolean;
   /** Nom d'un participant, pour les auteurs de groupe et les resultats de partie. */
   nameOf?: (profileId: string) => string;
+  /** Il reste des messages plus anciens : un bouton en haut du fil les charge. */
+  hasMore?: boolean;
+  loadingOlder?: boolean;
+  onLoadOlder?: () => void;
   className?: string;
 };
 
@@ -63,6 +67,9 @@ export function MessageThread({
   disabled = false,
   isGroup = false,
   nameOf = () => "Utilisateur",
+  hasMore = false,
+  loadingOlder = false,
+  onLoadOlder,
   className,
 }: MessageThreadProps) {
   const [draft, setDraft] = useState("");
@@ -73,10 +80,25 @@ export function MessageThread({
     Defilement de la SEULE zone du fil. `scrollIntoView` ferait aussi defiler tous les
     ancetres : dans la fenetre de partie, chaque message ramenerait la fenetre entiere sur
     le chat, loin du plateau.
+
+    Seulement quand le DERNIER message change (nouveau message, autre fil). Des messages
+    plus anciens ajoutes en tete laissent sous les yeux ce que l'on lisait, et un
+    rafraichissement qui ne change rien ne ramene pas en bas celui qui remonte le fil.
+    Avant le rendu a l'ecran (layout effect) : sinon le saut se verrait.
   */
-  useEffect(() => {
+  const edgesRef = useRef<{ first?: string; last?: string; height: number }>({ height: 0 });
+  useLayoutEffect(() => {
     const zone = scrollRef.current;
-    if (zone) zone.scrollTop = zone.scrollHeight;
+    if (!zone) return;
+    const first = messages[0]?.id;
+    const last = messages[messages.length - 1]?.id;
+    const previous = edgesRef.current;
+    if (last !== previous.last) {
+      zone.scrollTop = zone.scrollHeight;
+    } else if (first !== previous.first) {
+      zone.scrollTop += zone.scrollHeight - previous.height;
+    }
+    edgesRef.current = { first, last, height: zone.scrollHeight };
   }, [messages]);
 
   const submit = async (event?: FormEvent) => {
@@ -158,6 +180,14 @@ export function MessageThread({
   return (
     <div className={cn("flex min-h-0 flex-1 flex-col", className)}>
       <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
+        {/* Le fil ne charge que les derniers messages : l'historique se remonte d'ici. */}
+        {hasMore && onLoadOlder && messages.length > 0 && (
+          <div className="mb-3 flex justify-center">
+            <Button type="button" variant="outline" size="sm" onClick={onLoadOlder} disabled={loadingOlder}>
+              {loadingOlder ? "Chargement..." : "Charger les messages précédents"}
+            </Button>
+          </div>
+        )}
         {loading && messages.length === 0 ? (
           <p className="py-8 text-center text-app-sm text-app-text-muted">
             Chargement du fil...
@@ -249,7 +279,8 @@ export function MessageThread({
                           )}
                         >
                           <Play className="h-3.5 w-3.5" />
-                          {mine ? "Ouvrir la partie" : "Rejoindre la partie"}
+                          {/* Ouvrir n'assoit personne : on rejoint depuis la fenetre de partie. */}
+                          Ouvrir la partie
                         </button>
                       )}
                       <p

@@ -12,6 +12,7 @@ import {
   normalizeIds,
   postSystemMessage,
 } from "@/lib/messaging-groups";
+import { forfeitGamesOnDeparture } from "@/lib/messaging-games";
 
 export const runtime = "nodejs";
 
@@ -57,6 +58,9 @@ export const DELETE = withActor<RouteContext>(
  *
  * Les trois changements sont independants et facultatifs ; chacun laisse sa trace dans le
  * fil, pour que les membres sachent qui a fait quoi.
+ *
+ * Un membre retire perd ses parties en cours dans le groupe, comme s'il l'avait quitte
+ * de lui-meme (voir `forfeitGamesOnDeparture`).
  */
 export const PATCH = withActor<RouteContext>(
   [...MESSAGING_ROLES],
@@ -114,6 +118,7 @@ export const PATCH = withActor<RouteContext>(
           .eq("conversation_id", conversationId)
           .in("profile_id", toRemove),
       );
+      await forfeitGamesOnDeparture(adminClient, conversationId, toRemove);
       await postSystemMessage(
         adminClient,
         conversationId,

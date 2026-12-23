@@ -1,9 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import type { Session, User } from "@supabase/supabase-js";
-import { AlertCircle, ArrowLeft, ShieldCheck } from "lucide-react";
+import { AlertCircle, ArrowLeft, LogOut, ShieldCheck } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { DashboardLoadingOverlay } from "@/components/dashboard/loading-overlay";
@@ -11,7 +10,6 @@ import { ProOfferCreateForm } from "@/components/dashboard/pro/offer-create-form
 import { ProOffersListCard } from "@/components/dashboard/pro/offers-list-card";
 import { ProProfileCard } from "@/components/dashboard/pro/profile-card";
 import { ProRejectedCard } from "@/components/dashboard/pro/rejected-card";
-import { DashboardSessionCard } from "@/components/dashboard/session-card";
 import { ProUnverifiedOfferPlaceholder } from "@/components/dashboard/pro/unverified-offer-placeholder";
 import { forceClientSignOut, safeGetClientSession } from "@/lib/client-auth";
 import { buildUniqueOfferSlug } from "@/domain/slug";
@@ -23,10 +21,10 @@ import type { JobOffer } from "@/domain/offers";
 import type { ProProfileRow as ProfileRow } from "@/features/dashboard/pro/types";
 
 export default function ProDashboardPage() {
-  const [session, setSession] = useState<Session | null>(null);
-  const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<ProfileRow | null>(null);
-  const [loading, setLoading] = useState(false);
+  // Vrai des le premier rendu : sinon la page s'affichait un instant sans profil, donc avec
+  // le panneau « compte non verifie », avant que le chargement ne demarre.
+  const [loading, setLoading] = useState(Boolean(supabase));
   const [error, setError] = useState<string | null>(
     supabase ? null : "Configuration Supabase manquante (URL / clé publique).",
   );
@@ -86,9 +84,6 @@ export default function ProDashboardPage() {
         return;
       }
 
-      setSession(currentSession);
-      setUser(currentSession.user);
-
       const { data: profileData, error: profileError } = await supabase
         .from("profiles")
         .select("id,email,full_name,role,professional_status,company_name")
@@ -116,7 +111,11 @@ export default function ProDashboardPage() {
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange(() => {
+    } = supabase.auth.onAuthStateChange((event) => {
+      // Le rafraichissement du jeton (toutes les heures) ne change ni le compte ni le
+      // profil : le traiter comme une connexion rechargeait la page sous le voile
+      // d'attente. INITIAL_SESSION double l'appel de `load()` juste au-dessus.
+      if (event === "TOKEN_REFRESHED" || event === "INITIAL_SESSION") return;
       void load();
     });
 
@@ -153,11 +152,6 @@ export default function ProDashboardPage() {
   const isPending = profile?.professional_status === "pending";
   const isRejected = profile?.professional_status === "rejected";
   const isVerified = profile?.professional_status === "verified";
-
-  const sessionExpiry = useMemo(() => {
-    if (!session?.expires_at) return null;
-    return new Date(session.expires_at * 1000).toLocaleString();
-  }, [session]);
 
   const handleSignOut = async () => {
     if (!supabase) return;
@@ -328,12 +322,27 @@ export default function ProDashboardPage() {
   return (
     <div className="min-h-screen bg-white text-[#0A1A2F]">
       <div className="mx-auto max-w-5xl px-4 py-10 space-y-4">
-        <Button variant="link" className="w-fit self-start p-0 text-[#0A1A2F]" asChild>
-          <Link href="/" className="inline-flex items-center gap-2">
-            <ArrowLeft className="h-4 w-4" />
-            Retour à l&apos;accueil
-          </Link>
-        </Button>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Button variant="link" className="w-fit self-start p-0 text-[#0A1A2F]" asChild>
+            <Link href="/" className="inline-flex items-center gap-2">
+              <ArrowLeft className="h-4 w-4" />
+              Retour à l&apos;accueil
+            </Link>
+          </Button>
+          {/*
+            La deconnexion vivait dans une carte de debogage qui exposait l'identifiant du
+            compte et l'expiration du jeton. La carte est retiree, le bouton reste.
+          */}
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => void handleSignOut()}
+            className="border-slate-300 text-[#0A1A2F]"
+          >
+            <LogOut className="mr-2 h-4 w-4" />
+            Se deconnecter
+          </Button>
+        </div>
         <div className="flex items-center gap-3 text-sm uppercase tracking-wide text-[#0A1A2F]/70">
           <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#0A1A2F]/5 text-[#0A1A2F]">
             <ShieldCheck className="h-4 w-4" />
@@ -371,12 +380,6 @@ export default function ProDashboardPage() {
 
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               <ProProfileCard profile={profile} />
-              <DashboardSessionCard
-                className="shadow-sm"
-                user={user}
-                sessionExpiry={sessionExpiry}
-                onSignOut={handleSignOut}
-              />
               {!isVerified && <ProUnverifiedOfferPlaceholder isPending={isPending} />}
             </div>
 

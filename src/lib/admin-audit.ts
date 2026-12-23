@@ -15,7 +15,12 @@ export async function recordAdminAction(
   entry: {
     actorId: string;
     actorEmail: string | null;
-    targetId: string;
+    /**
+     * Null quand le compte vise n'existe deja plus (suppression) : la colonne reference
+     * `profiles`, un identifiant disparu ferait echouer l'ecriture. Le passer alors dans
+     * `details`.
+     */
+    targetId: string | null;
     targetEmail: string | null;
     action: string;
     details?: Record<string, unknown>;

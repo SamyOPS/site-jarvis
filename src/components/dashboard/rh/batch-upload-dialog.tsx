@@ -97,8 +97,9 @@ export function RhBatchUploadDialog({
         <div className="space-y-4">
           <div className="grid gap-4 md:grid-cols-2">
             <div className="space-y-1">
-              <label className="text-sm font-medium">Type par defaut du lot</label>
+              <label htmlFor="rh-batch-default-type" className="text-sm font-medium">Type par defaut du lot</label>
               <select
+                id="rh-batch-default-type"
                 value={defaultDocumentTypeId}
                 onChange={(event) => onDefaultDocumentTypeChange(event.target.value)}
                 className="h-10 w-full rounded-md border border-slate-300 px-3 text-sm"
@@ -112,8 +113,9 @@ export function RhBatchUploadDialog({
               </select>
             </div>
             <div className="space-y-1">
-              <label className="text-sm font-medium">Fichiers</label>
+              <label htmlFor="rh-batch-files" className="text-sm font-medium">Fichiers</label>
               <input
+                id="rh-batch-files"
                 type="file"
                 multiple
                 accept=".pdf,.png,.jpg,.jpeg,.doc,.docx"
@@ -177,7 +179,13 @@ export function RhBatchUploadDialog({
                           </td>
 
                           <td className="px-3 py-2">
+                            {/*
+                              Les champs d'une ligne n'ont pour intitule que l'en-tete de
+                              colonne, qu'un lecteur d'ecran ne relie pas au champ : chacun
+                              porte donc son nom, fichier compris, pour distinguer les lignes.
+                            */}
                             <select
+                              aria-label={`Collaborateur pour ${row.file.name}`}
                               value={row.employeeId}
                               onChange={(event) =>
                                 onRowChange(row.key, { employeeId: event.target.value })
@@ -233,6 +241,7 @@ export function RhBatchUploadDialog({
 
                           <td className="px-3 py-2">
                             <select
+                              aria-label={`Type de document pour ${row.file.name}`}
                               value={row.documentTypeId}
                               onChange={(event) =>
                                 onRowChange(row.key, { documentTypeId: event.target.value })
@@ -252,6 +261,7 @@ export function RhBatchUploadDialog({
                           <td className="px-3 py-2">
                             <input
                               type="month"
+                              aria-label={`Periode pour ${row.file.name}`}
                               value={row.periodMonth}
                               onChange={(event) =>
                                 onRowChange(row.key, { periodMonth: event.target.value })

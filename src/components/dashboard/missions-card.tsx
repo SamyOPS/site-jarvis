@@ -160,6 +160,8 @@ export function MissionsEditor({
                     variant="outline"
                     onClick={() => startEdit(mission)}
                     disabled={saving}
+                    // Boutons a icone seule : sans nom, un lecteur d'ecran n'annoncait que « bouton ».
+                    aria-label={`Modifier l'entreprise ${mission.company_name}`}
                   >
                     <Pencil className="h-4 w-4" />
                   </Button>
@@ -169,6 +171,7 @@ export function MissionsEditor({
                     variant="outline"
                     onClick={() => void onDelete(mission.id)}
                     disabled={saving}
+                    aria-label={`Retirer l'entreprise ${mission.company_name}`}
                   >
                     <Trash2 className="h-4 w-4" />
                   </Button>
@@ -184,7 +187,7 @@ export function MissionsEditor({
               <p className="text-app-sm font-medium text-app-text">
                 {form.id ? "Modifier l'entreprise" : "Nouvelle entreprise"}
               </p>
-              <Button type="button" size="sm" variant="ghost" onClick={cancel}>
+              <Button type="button" size="sm" variant="ghost" onClick={cancel} aria-label="Fermer le formulaire">
                 <X className="h-4 w-4" />
               </Button>
             </div>

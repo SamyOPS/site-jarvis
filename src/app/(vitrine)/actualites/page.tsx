@@ -4,6 +4,7 @@ import { ArrowRight } from "lucide-react";
 import { KICKER, TEXT_LINK, TRACE } from "@/components/auth/auth-styles";
 import Footer from "@/components/vitrine/footer";
 import Menu from "@/components/vitrine/menu";
+import { SKIP_TARGET_ID } from "@/components/vitrine/skip-link";
 import { NewsCover } from "@/components/vitrine/news/news-cover";
 import VitrineLink from "@/components/vitrine/vitrine-link";
 import {
@@ -23,9 +24,12 @@ export const metadata: Metadata = {
   title: { absolute: "Actualités — Jarvis Connect" },
   description:
     "Les actualités de Jarvis Connect : partenariats, recrutements, événements et vie de l'entreprise.",
+  alternates: { canonical: "/actualites" },
 };
 
-const META = "text-xs font-semibold uppercase tracking-[0.2em] text-zinc-900/50";
+// Encre a 70 % et non 50 % : en `text-xs`, le gris a 50 % sur blanc restait sous le
+// contraste minimal de 4,5:1 (WCAG AA).
+const META = "text-xs font-semibold uppercase tracking-[0.2em] text-zinc-900/70";
 
 function ArticleMeta({ article }: { article: NewsArticleSummary }) {
   return (
@@ -65,7 +69,7 @@ export default async function ActualitesPage() {
         <Menu />
 
         {/* `pt-32 sm:pt-40` : la barre est fixe et ne reserve aucune place. */}
-        <div className="px-6 pb-24 pt-32 sm:px-12 sm:pb-32 sm:pt-40">
+        <div id={SKIP_TARGET_ID} className="px-6 pb-24 pt-32 sm:px-12 sm:pb-32 sm:pt-40">
           <div className="mx-auto w-full max-w-6xl">
             <header className="mb-16 max-w-3xl sm:mb-24">
               <h1>

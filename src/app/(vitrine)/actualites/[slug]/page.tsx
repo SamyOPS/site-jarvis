@@ -5,6 +5,7 @@ import { ArrowLeft } from "lucide-react";
 import { KICKER, TEXT_LINK, TRACE } from "@/components/auth/auth-styles";
 import Footer from "@/components/vitrine/footer";
 import Menu from "@/components/vitrine/menu";
+import { SKIP_TARGET_ID } from "@/components/vitrine/skip-link";
 import { ArticleBody } from "@/components/vitrine/news/article-body";
 import { NewsCover } from "@/components/vitrine/news/news-cover";
 import VitrineLink from "@/components/vitrine/vitrine-link";
@@ -99,7 +100,7 @@ export default async function ArticlePage({ params }: ArticlePageProps) {
         {/* Barre : logo + Contactez nous + burger + panneau */}
         <Menu />
 
-        <div className="px-6 pb-24 pt-32 sm:px-12 sm:pb-32 sm:pt-40">
+        <div id={SKIP_TARGET_ID} className="px-6 pb-24 pt-32 sm:px-12 sm:pb-32 sm:pt-40">
           <div className="mx-auto w-full max-w-6xl">
             <div className="mb-12 flex flex-wrap items-center gap-3 text-sm sm:mb-16">
               <VitrineLink href={NEWS_PATH} className={TEXT_LINK}>

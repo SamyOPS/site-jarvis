@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRef, useState, type DragEvent, type ReactNode, type RefObject } from "react";
 import { ArrowRight, CircleAlert, CircleCheck, FileText, UploadCloud } from "lucide-react";
 
@@ -33,6 +34,13 @@ type JobApplicationDialogProps = {
 
 const acceptedExtensions = ".pdf,.doc,.docx";
 const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+/*
+ * Meme plafond que le serveur (src/app/api/applications/route.ts). Verifie ICI avant
+ * l'envoi : au-dela de 4,5 Mo, Vercel coupe la requete avant la route, et le candidat
+ * n'aurait recu qu'une erreur sans explication.
+ */
+const MAX_CV_BYTES = 4 * 1024 * 1024;
+const MAX_CV_LABEL = "4 Mo";
 
 export function JobApplicationDialog({ jobId, jobTitle }: JobApplicationDialogProps) {
   const cvInputRef = useRef<HTMLInputElement>(null);
@@ -86,6 +94,7 @@ export function JobApplicationDialog({ jobId, jobTitle }: JobApplicationDialogPr
       nextErrors.salaryExpectation = "Indiquez votre prétention salariale annuelle.";
     }
     if (!cv) nextErrors.cv = "Le CV est obligatoire.";
+    else if (cv.size > MAX_CV_BYTES) nextErrors.cv = `Le CV dépasse la taille maximale de ${MAX_CV_LABEL}.`;
     setErrors(nextErrors);
     return Object.keys(nextErrors).length === 0;
   };
@@ -93,7 +102,10 @@ export function JobApplicationDialog({ jobId, jobTitle }: JobApplicationDialogPr
   const handleFile = (file: File | null) => {
     if (!file) return;
     setCv(file);
-    setErrors((current) => ({ ...current, cv: "" }));
+    setErrors((current) => ({
+      ...current,
+      cv: file.size > MAX_CV_BYTES ? `Le CV dépasse la taille maximale de ${MAX_CV_LABEL}.` : "",
+    }));
   };
 
   const handleDrop = (event: DragEvent<HTMLDivElement>) => {
@@ -126,7 +138,12 @@ export function JobApplicationDialog({ jobId, jobTitle }: JobApplicationDialogPr
 
       if (!response.ok) {
         setStatus("error");
-        setServerMessage(payload?.error ?? "Impossible d'envoyer la candidature pour le moment.");
+        setServerMessage(
+          payload?.error ??
+            (response.status === 413
+              ? `Le CV dépasse la taille maximale de ${MAX_CV_LABEL}.`
+              : "Impossible d'envoyer la candidature pour le moment."),
+        );
         return;
       }
 
@@ -268,6 +285,25 @@ export function JobApplicationDialog({ jobId, jobTitle }: JobApplicationDialogPr
               {status === "submitting" && <span aria-hidden className={SPINNER} />}
               {status === "submitting" ? "Envoi en cours..." : "Envoyer ma candidature"}
             </button>
+
+            {/* Information RGPD au moment de la collecte (article 13 du RGPD). */}
+            <p className="text-xs leading-relaxed text-zinc-600">
+              Vos données sont utilisées par Jarvis Connect pour étudier votre candidature et
+              vous recontacter. Elles sont conservées 2 ans au plus après notre dernier
+              échange. Vous pouvez y accéder, les faire rectifier ou supprimer en écrivant à{" "}
+              <a href="mailto:am@jarvis-connect.fr" className="underline underline-offset-2">
+                am@jarvis-connect.fr
+              </a>
+              . En savoir plus :{" "}
+              <Link
+                href="/politique-de-confidentialite"
+                target="_blank"
+                className="underline underline-offset-2"
+              >
+                politique de confidentialité
+              </Link>
+              .
+            </p>
           </div>
         </div>
       </DialogContent>
@@ -332,7 +368,9 @@ function UploadZone({
         </div>
         <div>
           <p className="text-sm font-bold uppercase tracking-tight">{title}</p>
-          <p className="mt-1 text-xs text-zinc-500">PDF, DOC ou DOCX, glisser-déposer ou sélection.</p>
+          <p className="mt-1 text-xs text-zinc-600">
+            PDF, DOC ou DOCX, {MAX_CV_LABEL} maximum. Glisser-déposer ou sélection.
+          </p>
         </div>
         {file && (
           <p className="max-w-full truncate rounded-full border border-zinc-900/25 px-3 py-1 text-xs font-semibold">

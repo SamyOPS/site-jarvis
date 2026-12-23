@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 
+import { getFreshAccessToken } from "@/lib/dashboard-api";
+
 import { columnDefinitions, defaultVisibleColumns, type ColumnKey } from "./columns";
 
 function readStoredVisibleColumns(storageKey?: string) {
@@ -55,8 +57,11 @@ function getInitialVisibleColumnsWithScope(
 
 type UseColumnPreferencesOptions = {
   storageKey?: string;
+  /**
+   * Identifiant du compte. Tant qu'il est inconnu, les colonnes restent locales : la
+   * synchronisation avec le serveur ne demarre qu'une fois la session etablie.
+   */
   storageScope?: string | null;
-  preferencesAuthToken?: string | null;
 };
 
 type UseColumnPreferencesResult = {
@@ -65,10 +70,14 @@ type UseColumnPreferencesResult = {
   columnsInitialized: boolean;
 };
 
+/*
+  Le jeton d'acces n'est plus recu en prop : il est redemande a chaque appel. Celui que
+  passaient les espaces etait capture au montage et expirait au bout d'une heure — la
+  sauvegarde des colonnes echouait alors en silence sur une page restee ouverte.
+*/
 export function useColumnPreferences({
   storageKey,
   storageScope,
-  preferencesAuthToken,
 }: UseColumnPreferencesOptions): UseColumnPreferencesResult {
   const [visibleColumns, setVisibleColumns] = useState<ColumnKey[]>(defaultVisibleColumns);
   const [columnsInitialized, setColumnsInitialized] = useState(false);
@@ -89,7 +98,7 @@ export function useColumnPreferences({
     if (!columnsInitialized) {
       return;
     }
-    if (!scopedStorageKey || !preferencesAuthToken) {
+    if (!scopedStorageKey || !storageScope) {
       setPreferencesHydrated(true);
       return;
     }
@@ -99,12 +108,14 @@ export function useColumnPreferences({
 
     const hydrate = async () => {
       try {
+        const accessToken = await getFreshAccessToken();
+        if (!accessToken || cancelled) return;
         const response = await fetch(
           `/api/dashboard/preferences?key=${encodeURIComponent(scopedStorageKey)}`,
           {
             method: "GET",
             headers: {
-              Authorization: `Bearer ${preferencesAuthToken}`,
+              Authorization: `Bearer ${accessToken}`,
             },
           },
         );
@@ -132,7 +143,7 @@ export function useColumnPreferences({
     return () => {
       cancelled = true;
     };
-  }, [columnsInitialized, preferencesAuthToken, scopedStorageKey]);
+  }, [columnsInitialized, scopedStorageKey, storageScope]);
 
   useEffect(() => {
     if (!columnsInitialized) {
@@ -149,24 +160,28 @@ export function useColumnPreferences({
     if (
       !columnsInitialized ||
       !scopedStorageKey ||
-      !preferencesAuthToken ||
+      !storageScope ||
       !preferencesHydrated
     ) {
       return;
     }
 
     const timeout = window.setTimeout(() => {
-      void fetch("/api/dashboard/preferences", {
-        method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${preferencesAuthToken}`,
-        },
-        body: JSON.stringify({
-          key: scopedStorageKey,
-          value: { visibleColumns },
-        }),
-      }).catch(() => null);
+      void (async () => {
+        const accessToken = await getFreshAccessToken();
+        if (!accessToken) return;
+        await fetch("/api/dashboard/preferences", {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${accessToken}`,
+          },
+          body: JSON.stringify({
+            key: scopedStorageKey,
+            value: { visibleColumns },
+          }),
+        });
+      })().catch(() => null);
     }, 250);
 
     return () => {
@@ -174,9 +189,9 @@ export function useColumnPreferences({
     };
   }, [
     columnsInitialized,
-    preferencesAuthToken,
     preferencesHydrated,
     scopedStorageKey,
+    storageScope,
     visibleColumns,
   ]);
 

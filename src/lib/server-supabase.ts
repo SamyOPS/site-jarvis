@@ -1,5 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 
+import { ApiError } from "@/lib/api-error";
+
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 const supabaseServiceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -76,6 +78,20 @@ export async function getAuthorizedActor(accessToken: string, allowedRoles: stri
     return { error: "Acces refuse.", status: 403 as const };
   }
 
+  /*
+    Le rang admin doit AUSSI figurer dans `app_metadata` du jeton.
+
+    `profiles.role` seul ne suffit pas : un declencheur d'inscription a longtemps permis de
+    se creer un profil admin avec la cle publique du site, et toute future breche en
+    ecriture sur `profiles` redonnerait le meme pouvoir. `app_metadata`, lui, ne s'ecrit
+    qu'avec la cle de service (api/admin/users/[id] le pose lors d'une promotion) : il faut
+    donc compromettre les deux pour obtenir le rang. Meme reponse qu'un role refuse, pour
+    ne rien apprendre a celui qui essaie.
+  */
+  if (profile.role === "admin" && claims.app_metadata?.role !== "admin") {
+    return { error: "Acces refuse.", status: 403 as const };
+  }
+
   if (profile.role !== "admin" && profile.professional_status !== "verified") {
     return { error: "Compte non verifie.", status: 403 as const };
   }
@@ -97,7 +113,9 @@ export function toIsoMonthStart(value: string) {
   const normalized = /^\d{4}-\d{2}$/.test(value) ? `${value}-01` : value;
   const parsed = new Date(normalized);
   if (Number.isNaN(parsed.getTime())) {
-    throw new Error("Periode invalide.");
+    // 400 : c'est une saisie de l'utilisateur, pas une panne. Une simple `Error` finirait
+    // en 500 generique et le message disparaitrait de l'ecran.
+    throw new ApiError("Periode invalide.", 400);
   }
 
   return `${parsed.getUTCFullYear()}-${String(parsed.getUTCMonth() + 1).padStart(2, "0")}-01`;
