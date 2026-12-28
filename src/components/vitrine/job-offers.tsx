@@ -4,7 +4,7 @@ import { ArrowRight } from "lucide-react";
 import Image from "next/image";
 
 import { SectionTitle } from "@/components/vitrine/section-title";
-import { CARTE_MERE } from "@/features/vitrine/images";
+import { OFFRES } from "@/features/vitrine/images";
 import { JOBS_HREF } from "@/features/vitrine/nav";
 import { useVitrineExit } from "@/features/vitrine/use-vitrine-exit";
 
@@ -27,7 +27,7 @@ export default function JobOffers() {
       className="relative flex min-h-[80svh] items-center overflow-hidden bg-black px-6 py-24 sm:px-12 sm:py-32"
     >
       <Image
-        src={CARTE_MERE.src}
+        src={OFFRES.src}
         alt=""
         fill
         sizes="100vw"

@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ImageDetail, useImageDetail } from "@/components/vitrine/image-detail";
 import { SectionTitle } from "@/components/vitrine/section-title";
-import { DEFENSE, DEVELOPPEUR, PROCESSEUR, TECHNICIENS } from "@/features/vitrine/images";
+import { CLOUD, CYBERSECURITE, DEVELOPPEMENT, SUPPORT } from "@/features/vitrine/images";
 
 /*
   Expertises : une rangee horizontale de fiches (image, titre, phrase d'accroche), que l'on
@@ -31,7 +31,7 @@ const items = [
       "Gestion des incidents et des demandes",
     ],
     title: "Support informatique",
-    image: TECHNICIENS.src,
+    image: SUPPORT.src,
   },
   {
     index: "02",
@@ -45,7 +45,7 @@ const items = [
       "Maintenance évolutive",
     ],
     title: "Développement",
-    image: DEVELOPPEUR.src,
+    image: DEVELOPPEMENT.src,
   },
   {
     index: "03",
@@ -59,7 +59,7 @@ const items = [
       "Mise en conformité (RGPD)",
     ],
     title: "Cybersécurité",
-    image: PROCESSEUR.src,
+    image: CYBERSECURITE.src,
   },
   {
     index: "04",
@@ -73,7 +73,7 @@ const items = [
       "Optimisation des coûts",
     ],
     title: "Infogérance & Cloud",
-    image: DEFENSE.src,
+    image: CLOUD.src,
   },
 ];
 

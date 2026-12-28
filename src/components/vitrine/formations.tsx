@@ -5,7 +5,7 @@ import Image from "next/image";
 import { TRACE } from "@/components/auth/auth-styles";
 import { ImageDetail, useImageDetail } from "@/components/vitrine/image-detail";
 import { SectionTitle } from "@/components/vitrine/section-title";
-import { CARTE_MERE, DEVELOPPEUR, PROCESSEUR } from "@/features/vitrine/images";
+import { ATELIER, GESTES_TECHNIQUES, SUPERVISION } from "@/features/vitrine/images";
 
 /*
   Formations : une fiche par module (image, numero, titre, duree). Le detail — public,
@@ -48,7 +48,7 @@ const formations: Formation[] = [
       "Communication utilisateur",
       "Standards ITIL",
     ],
-    image: PROCESSEUR.src,
+    image: SUPERVISION.src,
   },
   {
     index: "02",
@@ -58,7 +58,7 @@ const formations: Formation[] = [
     public: "Équipes IT",
     desc: "Prise en main des outils de ticketing, supervision, MDM et automatisation pour gagner en efficacité.",
     programme: ["Outils de ticketing", "Supervision", "MDM", "Automatisation"],
-    image: DEVELOPPEUR.src,
+    image: ATELIER.src,
   },
   {
     index: "03",
@@ -73,7 +73,7 @@ const formations: Formation[] = [
       "Scripts d'intervention",
       "Relation utilisateur",
     ],
-    image: CARTE_MERE.src,
+    image: GESTES_TECHNIQUES.src,
   },
 ];
 
