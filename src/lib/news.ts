@@ -54,11 +54,36 @@ function getNewsClient(): SupabaseClient {
 }
 
 /**
- * Articles parus, du plus recent au plus ancien. `failed` distingue « aucun article » de
- * « base injoignable » : la page ne dit pas la meme chose dans les deux cas.
+ * Articles epingles en tete des actualites, dans cet ordre, quelle que soit leur date : a
+ * la une sur /actualites, et toujours parmi les trois de l'accueil. Retirer un slug rend
+ * l'article a sa place chronologique.
+ */
+const PINNED_NEWS_SLUGS: readonly string[] = ["partenariat-bondy-academie"];
+
+/**
+ * Articles lus au plus. L'epinglage se fait APRES la requete : la liste est donc toujours
+ * lue en entier (dans cette limite), puis coupee. Un article epingle plus ancien que les
+ * 100 derniers ne remonterait plus — sans objet au rythme actuel de publication.
+ */
+const MAX_NEWS = 100;
+
+/** Epingles d'abord ; le tri est stable, les autres gardent l'ordre chronologique. */
+function pinFirst(articles: NewsArticleSummary[]) {
+  const rank = (slug: string) => {
+    const index = PINNED_NEWS_SLUGS.indexOf(slug);
+    return index === -1 ? PINNED_NEWS_SLUGS.length : index;
+  };
+  return [...articles].sort((a, b) => rank(a.slug) - rank(b.slug));
+}
+
+/**
+ * Articles parus : les epingles d'abord, puis du plus recent au plus ancien.
+ *
+ * `failed` distingue « aucun article » de « base injoignable » : la page ne dit pas la
+ * meme chose dans les deux cas.
  */
 export async function listPublishedNews(
-  limit = 100,
+  limit = MAX_NEWS,
 ): Promise<{ articles: NewsArticleSummary[]; failed: boolean }> {
   try {
     const { data, error } = await getNewsClient()
@@ -67,13 +92,14 @@ export async function listPublishedNews(
       .eq("status", "published")
       .lte("published_at", new Date().toISOString())
       .order("published_at", { ascending: false })
-      .limit(limit);
+      .limit(MAX_NEWS);
 
     if (error) {
       console.error("[actualites] lecture de la liste impossible :", error.message);
       return { articles: [], failed: true };
     }
-    return { articles: (data ?? []) as NewsArticleSummary[], failed: false };
+    const articles = pinFirst((data ?? []) as NewsArticleSummary[]).slice(0, limit);
+    return { articles, failed: false };
   } catch (error) {
     console.error("[actualites] lecture de la liste impossible :", error);
     return { articles: [], failed: true };

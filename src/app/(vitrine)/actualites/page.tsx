@@ -85,7 +85,7 @@ export default async function ActualitesPage() {
 
             {featured ? (
               <>
-                {/* A la une : le plus recent, en grand. */}
+                {/* A la une, en grand : l'article epingle, sinon le plus recent. */}
                 <article
                   className={
                     featured.cover_image_url
